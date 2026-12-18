@@ -13,7 +13,7 @@
   document.documentElement.setAttribute("data-theme", theme);
 })();
 </script>
-<title>Pi Lern-KI</title>
+<title>OpenChat Lernen</title>
 <style>
 :root{--font-body:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--bg:#FAF9F5;--bg2:#F0EEE6;--card:#FFFFFF;--border:#E5E1D8;--text:#2A2620;--muted:#8A857A;--accent:#D97757;--accent-h:#C4643F;--danger:#B3261E;--shadow:0 2px 14px rgba(60,50,30,.08)}
 [data-theme="dark"]{--bg:#000000;--bg2:#101010;--card:#111111;--border:#292929;--text:#F2F2F2;--muted:#A0A0A0;--accent:#D97757;--accent-h:#E08A6C;--danger:#E57368;--shadow:0 2px 14px rgba(0,0,0,.7)}
@@ -234,7 +234,7 @@ header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
   <div class="brand">
     <span class="brand-mark"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5c.5 0 .9.3 1 .8l1.2 5.2 4.6-2.6c.4-.2.9-.2 1.2.2.3.3.4.8.1 1.2l-2.6 4.5 5.2 1.2c.5.1.8.5.8 1s-.3.9-.8 1l-5.2 1.2 2.6 4.5c.2.4.2.9-.1 1.2-.3.3-.8.4-1.2.2l-4.6-2.6-1.2 5.2c-.1.5-.5.8-1 .8s-.9-.3-1-.8l-1.2-5.2-4.6 2.6c-.4.2-.9.1-1.2-.2-.3-.3-.4-.8-.1-1.2l2.6-4.5-5.2-1.2c-.5-.1-.8-.5-.8-1s.3-.9.8-1l5.2-1.2-2.6-4.5c-.2-.4-.2-.9.1-1.2.3-.3.8-.4 1.2-.2l4.6 2.6 1.2-5.2c.1-.5.5-.8 1-.8z"/></svg></span>
     <div>
-    <h1 class="serif">Pi Lern-KI</h1>
+    <h1 class="serif">OpenChat Lernen</h1>
     <div class="sub">Fragen stellen, Unterlagen anhängen und gemeinsam lernen.</div>
     </div>
   </div>
@@ -257,6 +257,7 @@ header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
     <div class="sidebar-footer">
       <span id="authText">Lernverläufe sind in deinem Konto gespeichert.</span>
       <a id="loginLink" href="#" style="display:none">Zum Konto anmelden</a>
+      <a href="/?view=account">Konto und Einstellungen</a>
     </div>
   </aside>
   <div id="sidebarBackdrop" aria-hidden="true"></div>
@@ -371,7 +372,7 @@ header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
   function showLoginRequired() {
     $("authText").textContent = "Bitte melde dich mit deinem Pi-Konto an, um Lernchats zu speichern.";
     var loginLink = $("loginLink");
-    loginLink.href = window.location.protocol + "//" + window.location.hostname + ":8000/";
+    loginLink.href = "/";
     loginLink.style.display = "";
   }
   function apiRequest(method, path, payload, callback) {
@@ -563,8 +564,7 @@ header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
         (function (item) {
           var row = el("div", "artifact-row");
           var link = el("a", "", item.title || "Gespeichertes Ergebnis");
-          link.href = item.url || (window.location.protocol + "//" + window.location.hostname
-            + ":8001/?chat=" + encodeURIComponent(item.chat_id));
+          link.href = item.url || ("/lernen?chat=" + encodeURIComponent(item.chat_id));
           if (item.url) { link.target = "_blank"; link.rel = "noopener noreferrer"; }
           link.appendChild(el("span", "artifact-sub", item.surface + " · " + item.kind));
           row.appendChild(link);

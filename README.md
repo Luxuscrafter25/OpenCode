@@ -32,7 +32,7 @@ OpenChat is a self-hostable AI web application built around NVIDIA AI models. It
 - Python backend.
 - HTML-based interfaces.
 - SQLite for local data storage.
-- Separate services for chat, learning and coding.
+- One HTTP service with Chat, Learning, and Code routes.
 - Designed for self-hosting.
 
 ## Project Structure
@@ -43,10 +43,11 @@ OpenChat is a self-hostable AI web application built around NVIDIA AI models. It
 | `index.html` | Main chat interface |
 | `lern.html` | Learning interface |
 | `code.html` | Code assistant interface |
+| `openchat-ui.js` | Shared application navigation and UI configuration |
 | `pptx_design.py` | PowerPoint export helpers |
 | `requirements.txt` | Python dependencies |
 | `ARCHITEKTUR.md` | Architecture documentation |
-| `test_server_code_tools.py` | Regression tests |
+| `test_unified_app.py` | Unified routing and UI configuration regression tests |
 
 ## Requirements
 
@@ -95,17 +96,15 @@ Start OpenChat:
 python server.py
 ```
 
-## Services
+## Application routes
 
-The default service ports are:
+| Area | URL |
+|---|---|
+| Chat | `http://localhost:8000/` |
+| Learning | `http://localhost:8000/lernen` |
+| Code Assistant | `http://localhost:8000/code` |
 
-| Service | Port |
-|---|---:|
-| Main Chat | `8000` |
-| Learning | `8001` |
-| Code Assistant | `8002` |
-
-The server prints the available addresses when it starts.
+The server starts one listener on port `8000`; all three areas share the same origin, session cookie, and application navigation. `LERN_PORT` and `CODE_PORT` remain accepted as legacy configuration keys but are no longer used for the app areas.
 
 ## Database
 
@@ -115,16 +114,16 @@ Database files are created locally by the application. Do not commit personal ch
 
 ## Testing
 
-Run the regression tests:
+Run the unified routing tests:
 
 ```bash
-python -m unittest -v test_server_code_tools.py
+python -m unittest -v test_unified_app.py
 ```
 
 Compile-check the main Python files:
 
 ```bash
-python -m py_compile server.py pptx_design.py test_server_code_tools.py
+python -m py_compile server.py pptx_design.py test_unified_app.py
 ```
 
 ## Security

@@ -13,7 +13,7 @@
 
 ## Bestand und Ausgangspunkt
 
-Die Anwendung ist derzeit ein Python-Modul mit drei `ThreadingHTTPServer`-Handlern: Chat auf `8000`, Lernen standardmäßig auf `8001` und Code standardmäßig auf `8002`. Konten, Sessions und normale Chats liegen in `chat.db`; Lern-Chats und Lern-Upload-Metadaten werden getrennt in `learn_chats.db`, Code-Chats in `code_chats.db` gespeichert ([server.py](./server.py)).
+Die Anwendung ist ein Python-Modul mit einem `ThreadingHTTPServer` auf Port `8000`. Der gemeinsame HTTP-Handler dispatcht Chat-, Lern- und Code-Routen an die vorhandenen Feature-Handler: `/`, `/lernen` und `/code` sowie `/api/lern/*` und `/api/code/*`. Konten, Sessions und normale Chats liegen in `chat.db`; Lern-Chats und Lern-Upload-Metadaten werden getrennt in `learn_chats.db`, Code-Chats in `code_chats.db` gespeichert ([server.py](./server.py)).
 
 Der normale Chat, die Lern-APIs und der Code-Bereich verwenden dieselbe Anmeldung aus `chat.db`. Normale, Lern- und Code-Chats bleiben getrennt und werden an `user_id` gebunden. Bestehende Code-Chats ohne Besitzer werden nur dann automatisch dem Konto zugeordnet, wenn genau ein Konto existiert; bei mehreren Konten bleiben sie verborgen, statt zwischen Konten offengelegt zu werden. Die Lernverläufe lassen sich laden, fortsetzen und löschen; Lern-Uploads sind an das Konto gebunden. Der Lern-Upload nimmt den Multipart-Request in den Speicher und begrenzt ihn auf 50 MB. PDF-, DOCX-, PPTX-, XLSX-, CSV- und Textdateien werden vor der Modellanfrage ausgelesen; Bilder werden bei Verfügbarkeit des Vision-Modells an Nemotron 3.5 Super VL gesendet. Scans ohne extrahierbaren PDF-Text werden ausdrücklich als nicht lesbar gemeldet. Die normalen Chat-Bilder sind auf zusammen 16 MB pro Nachricht begrenzt. Das Chat-Exportmenü erzeugt DOCX-, PPTX- und XLSX-Dateien. Lernanfragen, die ein PDF, Word-Dokument oder eine Präsentation erstellen sollen, erzeugen nach der Antwort automatisch eine formatierte Datei. Der gespeicherte Lerninhalt kann erneut exportiert werden; Binärdateien werden nicht dauerhaft auf dem Server gespeichert.
 
@@ -27,7 +27,7 @@ Der Hauptchat kann über denselben Pi-Websuchdienst aktuelle Internetquellen pla
 
 Beide Seiten nehmen Mikrofon-Audio im Browser als 16-kHz-Mono-PCM mit 16-Bit-Samples auf und übertragen kurze Chunks über authentifizierte, sitzungsgebundene Lern-API-Endpunkte. Der Pi kennzeichnet das Format explizit als `LINEAR_PCM` und streamt es mit `nvidia-riva-client` per TLS/gRPC an NVIDIA NVCF (`grpc.nvcf.nvidia.com:443`); der API-Key bleibt ausschließlich in `config.json` beziehungsweise der Server-Umgebung. Standardmäßig ist die NVIDIA-Function-ID für [Parakeet 1.1B RNNT Multilingual](https://build.nvidia.com/nvidia/parakeet-1_1b-rnnt-multilingual-asr) hinterlegt; `NVIDIA_ASR_FUNCTION_ID` kann in `config.json` oder als Umgebungsvariable angepasst werden. Die Streaming-Anfrage benötigt einen vom Modell unterstützten Sprachcode; standardmäßig wird `de-DE` verwendet. `NVIDIA_ASR_LANGUAGE_CODE` kann in `config.json` oder als Umgebungsvariable auf einen anderen unterstützten Code gesetzt werden. Audio und Transkript werden vom Diktat-Endpunkt nicht in der Chat-Datenbank gespeichert; erst beim Senden wird der übernommene Text Teil einer normalen Chat- oder Lernanfrage. Sitzungen sind auf 15 Minuten und 32 MB Audio begrenzt.
 
-Der Browser gestattet Mikrofonzugriff nur auf einem sicheren Ursprung. Läuft der Browser auf demselben Gerät wie der Server, gilt `localhost` als sicher und kann ohne Zertifikat verwendet werden. Beim Zugriff von einem anderen Gerät über die LAN-IP oder einen Hostnamen blockiert der Browser Mikrofonzugriff über HTTP; dafür ist HTTPS mit einem auf diesem Gerät vertrauenswürdigen Zertifikat erforderlich. Werden `TLS_CERT_FILE` und `TLS_KEY_FILE` gemeinsam gesetzt, startet der Pi alle drei HTTP-Dienste mit HTTPS auf ihren bisherigen Ports; relative Zertifikatspfade beziehen sich auf das Verzeichnis von `server.py`. `TLS_HOST` ist der im Browser aufzurufende Hostname und muss zum vertrauenswürdigen Zertifikat passen. Ohne diese TLS-Konfiguration bleibt der bisherige HTTP-Betrieb unverändert; Diktat ist dann nur über einen sicheren Ursprung wie `localhost` verfügbar.
+Der Browser gestattet Mikrofonzugriff nur auf einem sicheren Ursprung. Läuft der Browser auf demselben Gerät wie der Server, gilt `localhost` als sicher und kann ohne Zertifikat verwendet werden. Beim Zugriff von einem anderen Gerät über die LAN-IP oder einen Hostnamen blockiert der Browser Mikrofonzugriff über HTTP; dafür ist HTTPS mit einem auf diesem Gerät vertrauenswürdigen Zertifikat erforderlich. Werden `TLS_CERT_FILE` und `TLS_KEY_FILE` gemeinsam gesetzt, startet der gemeinsame HTTP-Dienst mit HTTPS auf Port `8000`; relative Zertifikatspfade beziehen sich auf das Verzeichnis von `server.py`. `TLS_HOST` ist der im Browser aufzurufende Hostname und muss zum vertrauenswürdigen Zertifikat passen. Ohne diese TLS-Konfiguration bleibt der HTTP-Betrieb unverändert; Diktat ist dann nur über einen sicheren Ursprung wie `localhost` verfügbar.
 
 ### Skills, Personalisierung und Artefakte
 
@@ -37,31 +37,33 @@ Hauptchat, Lern-KI und Code-Bereich bieten eigene Skill-Modi sowie den Zugriff a
 
 ```text
 Browser
-  ├─ Chat 8000 ─────┐
-  ├─ Lernen 8001 ───┼── gemeinsame Authentifizierung / API-Schicht
-  ├─ Code 8002 ─────┘        ├─ chat.db: Konten, Sessions, normale Chats
-  │                          ├─ learn_chats.db: getrennte Lernverläufe,
-  │                          │                  Lern-Upload-Metadaten
-  │                          ├─ code_chats.db: Code-Verläufe mit user_id
-  │                          ├─ private Dateispeicherung + Verarbeitungswarteschlange
-  │                          ├─ NVIDIA-Chat-/Vision-Adapter
-  │                          ├─ NVIDIA-Bildgenerierungsadapter
-  │                          └─ Dokument-Export (PDF, DOCX, XLSX)
+  └─ OpenChat :8000
+       ├─ /              ─ Chat
+       ├─ /lernen        ─ Lernbereich
+       ├─ /code          ─ Codebereich
+       └─ gemeinsame Authentifizierung / API-Schicht
+            ├─ chat.db: Konten, Sessions, normale Chats
+            ├─ learn_chats.db: getrennte Lernverläufe, Lern-Upload-Metadaten
+            ├─ code_chats.db: Code-Verläufe mit user_id
+            ├─ private Dateispeicherung + Verarbeitungswarteschlange
+            ├─ NVIDIA-Chat-/Vision-Adapter
+            ├─ NVIDIA-Bildgenerierungsadapter
+            └─ Dokument-Export (PDF, DOCX, XLSX)
   └─ Website-Port 9000–9200 ─ Port-Supervisor
                                 ├─ aktiv: nur veröffentlichte statische Website
                                 └─ inaktiv: Weiterleitung zu 8000 mit Neustartmöglichkeit
 ```
 
-Die Anwendung bleibt zunächst ein modularer Monolith. Die Port-Supervisoren sind klar abgegrenzte Komponenten, aber es ist kein zusätzlicher Microservice-Stack nötig. Generierte Websites werden als statische Dateien ausgeliefert; generierter Python-, Shell- oder sonstiger Server-Code wird nicht ausgeführt.
+Die Anwendung bleibt ein modularer Monolith mit einem App-Listener; die Chat-, Lern- und Code-Handler bleiben als Feature-Grenzen erhalten. Die Port-Supervisoren für veröffentlichte Lern-Websites sind klar abgegrenzte Komponenten, aber es ist kein zusätzlicher Microservice-Stack nötig. Generierte Websites werden als statische Dateien ausgeliefert; generierter Python-, Shell- oder sonstiger Server-Code wird nicht ausgeführt.
 
 ## Daten- und Verarbeitungsschnittstellen
 
 ### Anmeldung und getrennte Verläufe
 
-- Ein gemeinsamer Authentifizierungsdienst liest die bestehende Session aus `chat.db` und schützt alle schreibenden sowie privaten Lese-APIs auf allen drei App-Ports.
+- Ein gemeinsamer Authentifizierungsdienst liest die bestehende Session aus `chat.db` und schützt alle schreibenden sowie privaten Lese-APIs auf dem gemeinsamen App-Ursprung.
 - Normale Chats behalten ihre bestehenden Tabellen. Lern-Chats liegen in `learn_chats.db` und Code-Chats in `code_chats.db`. Alle drei Bereiche prüfen bei Laden, Fortsetzen, Auflisten und Speichern den Eigentümer. Persönliche Skills, Opt-in-Profil, Feedback und Artefaktverweise werden in `chat.db` gespeichert.
 - Uploads, generierte Dateien und Lern-Websites werden einem Benutzer und einem Chat zugeordnet. IDs allein sind keine Berechtigung.
-- Die aktuellen Ports teilen Browser-Cookies beim gleichen Hostnamen, weil Cookies nicht nach Port isoliert sind. Lernen und Code prüfen die vollständige Origin einschließlich Schema und Port; der Hauptchat vergleicht derzeit nur den Hostnamen. Eine einheitliche vollständige Origin-Prüfung und zusätzlicher CSRF-Schutz bleiben offen. Ein öffentlicher Website-Port erhält keine Chat- oder Dateischnittstellen und protokolliert keine Cookie-Header.
+- Alle drei App-Bereiche teilen denselben Ursprung und dasselbe Session-Cookie. Schreibende Requests werden im gemeinsamen Handler gegen Schema und vollständigen Host einschließlich Port geprüft. Ein zusätzlicher CSRF-Token bleibt ein separates Sicherheits-Upgrade. Ein öffentlicher Website-Port erhält keine Chat- oder Dateischnittstellen und protokolliert keine Cookie-Header.
 
 ### Uploads, Analyse und Dateien
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Claude Code – Pi</title>
+<title>OpenChat Code</title>
 <link rel="icon" href="data:,">
 <style>
 :root{--bg:#0d0d0c;--bg2:#161514;--panel:#1b1a19;--panel2:#242321;--border:#2c2b29;--text:#e8e6e3;--muted:#98968f;--accent:#d97757;--accent-h:#c4643f;--blue:#7ab7f0;--userbg:#132433;--add:#0e2f4a;--addtx:#8fd0ff;--del:#3a1512;--deltx:#ff9d97}
@@ -33,7 +33,9 @@ svg{display:inline-block;vertical-align:middle}
 .session-item .session-dot{width:7px;height:7px;border:1px solid #827d74;border-radius:50%;flex-shrink:0}
 .session-item.active .session-dot{background:var(--accent);border-color:var(--accent)}
 .session-item .session-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
-.side-footer{border-top:1px solid var(--border);padding:11px 14px;color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0}
+.side-footer{border-top:1px solid var(--border);padding:11px 14px;color:var(--muted);font-size:11px;overflow:hidden;flex-shrink:0}
+.side-footer a{display:block;margin-top:8px;color:var(--muted);text-decoration:none}
+.side-footer a:hover{color:var(--text)}
 #app{flex:1;min-width:0;height:100%;display:flex;flex-direction:column}
 body.sidebar-collapsed #sidebar{width:0;flex-basis:0;border-right:0}
 #errbox{position:fixed;top:0;left:0;right:0;z-index:999;display:none}
@@ -150,7 +152,7 @@ pre.cb-body{margin:0;padding:10px;font:12.5px/1.55 Menlo,Consolas,monospace;over
 <div id="layout">
 <aside id="sidebar">
   <div class="side-head">
-    <div class="side-brand"><span class="side-mark">✳</span><span>Claude Code</span></div>
+    <div class="side-brand"><span class="side-mark">✳</span><span>OpenChat Code</span></div>
     <button id="sidebarCollapse" class="side-icon" type="button" title="Seitenleiste schließen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
   </div>
   <button id="newChatBtn" type="button"><span class="plus">+</span>Neue Sitzung</button>
@@ -158,7 +160,7 @@ pre.cb-body{margin:0;padding:10px;font:12.5px/1.55 Menlo,Consolas,monospace;over
     <div class="side-label">Sitzungen</div>
     <div id="sessionList"><div class="session-empty">Gespeicherte Sitzungen werden geladen …</div></div>
   </div>
-  <div class="side-footer" id="workspaceLabel">Lokal gespeichert</div>
+  <div class="side-footer"><div id="workspaceLabel">Lokal gespeichert</div><a href="/?view=account">Konto und Einstellungen</a></div>
 </aside>
 <main id="app">
 <div id="topbar">
@@ -173,7 +175,7 @@ pre.cb-body{margin:0;padding:10px;font:12.5px/1.55 Menlo,Consolas,monospace;over
 </div>
 <div id="scroll"><div class="inner" id="msgs"></div></div>
 <div id="composer"><div class="cwrap">
-  <textarea id="input" rows="1" placeholder="Beschreibe eine Aufgabe … Claude Code nutzt Werkzeuge auf deinem Pi."></textarea>
+  <textarea id="input" rows="1" placeholder="Beschreibe eine Aufgabe … OpenChat Code nutzt die verfügbaren Werkzeuge."></textarea>
   <div class="crow">
     <span class="chint" id="hint">Aufwand: Extra hoch · Verzeichnis: code_workspace</span>
     <button id="sendBtn" type="button" title="Senden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></button>
@@ -526,13 +528,13 @@ pre.cb-body{margin:0;padding:10px;font:12.5px/1.55 Menlo,Consolas,monospace;over
     var dis1 = el("div", "p-item dis");
     var t1 = el("div", "mi-txt");
     t1.appendChild(el("div", "nm", "Berechtigungen umgehen"));
-    t1.appendChild(el("div", "p-sub", "In den Claude Code-Einstellungen aktivieren"));
+    t1.appendChild(el("div", "p-sub", "In den OpenChat-Code-Einstellungen aktivieren"));
     dis1.appendChild(t1);
     p.appendChild(dis1);
     var dis2 = el("div", "p-item dis");
     var t2 = el("div", "mi-txt");
     t2.appendChild(el("div", "nm", "Auto-Modus"));
-    t2.appendChild(el("div", "p-sub", "In den Claude Code-Einstellungen aktivieren"));
+    t2.appendChild(el("div", "p-sub", "In den OpenChat-Code-Einstellungen aktivieren"));
     dis2.appendChild(t2);
     p.appendChild(dis2);
   }
@@ -958,9 +960,9 @@ pre.cb-body{margin:0;padding:10px;font:12.5px/1.55 Menlo,Consolas,monospace;over
     xhr("GET", "/api/code/me", null, function (authError, authData) {
       if (authError || !authData || !authData.user) {
         state.historyLoading = false;
-        $("workspaceLabel").textContent = "Bitte zuerst im Pi Chat anmelden.";
-        var login = el("a", "", " Zum Pi Chat");
-        login.href = window.location.protocol + "//" + window.location.hostname + ":8000/";
+        $("workspaceLabel").textContent = "Bitte zuerst bei OpenChat anmelden.";
+        var login = el("a", "", " Zu OpenChat");
+        login.href = "/";
         login.style.color = "var(--blue)";
         $("workspaceLabel").appendChild(login);
         setStatus("Anmeldung erforderlich.");

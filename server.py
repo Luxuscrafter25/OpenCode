@@ -4,9 +4,9 @@
 Setup: python3 -m venv .venv
 Install: .venv/bin/python -m pip install -r requirements.txt
 Start: .venv/bin/python server.py
-  Chat:    http://<PI-IP>:8000
-  Lern-KI: http://<PI-IP>:8001   (config: LERN_PORT)
-  Code:    http://<PI-IP>:8002   (config: CODE_PORT, Arbeitsordner: CODE_DIR)
+  Chat:    http://<PI-IP>:8000/
+  Lernen:  http://<PI-IP>:8000/lernen
+  Code:    http://<PI-IP>:8000/code
 API-Key: NVIDIA_API_KEY in config.json setzen (Umgebungsvariable als Fallback).
 """
 import base64
@@ -97,6 +97,19 @@ VISION_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
 def _default_navigation_icons():
     return {
+        "chat": {
+            "outline": (
+                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+                'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+                '<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-6.5A7.5 7.5 0 1 1 20 11.5z"/>'
+                '<path d="M8 11h8M8 14.5h5"/></svg>'
+            ),
+            "filled": (
+                '<svg viewBox="0 0 24 24" fill="currentColor">'
+                '<path d="M12.5 4a7.5 7.5 0 0 0-6.66 10.95L4 19l4.05-1.84A7.5 7.5 0 1 0 12.5 4z"/>'
+                '</svg>'
+            ),
+        },
         "settings": {
             "outline": (
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
@@ -158,12 +171,9 @@ def _default_navigation_icons():
 def default_ui_config():
     icons = _default_navigation_icons()
     navigation = [
-        {"id": "settings", "label": "Einstellungen", "target": "settings",
-         "visible": True, "outlineSvg": icons["settings"]["outline"],
-         "filledSvg": icons["settings"]["filled"]},
-        {"id": "account", "label": "Account", "target": "account",
-         "visible": True, "outlineSvg": icons["account"]["outline"],
-         "filledSvg": icons["account"]["filled"]},
+        {"id": "chat", "label": "Chat", "target": "chat",
+         "visible": True, "outlineSvg": icons["chat"]["outline"],
+         "filledSvg": icons["chat"]["filled"]},
         {"id": "learn", "label": "Lernen", "target": "learn",
          "visible": True, "outlineSvg": icons["learn"]["outline"],
          "filledSvg": icons["learn"]["filled"]},
@@ -419,10 +429,21 @@ def validate_ui_config(data):
         raise ValueError("UI-Konfiguration hat ein ungültiges Format.")
     if data["version"] != 1:
         raise ValueError("UI-Konfigurationsversion wird nicht unterstützt.")
-    if not isinstance(data["navigation"], list) or len(data["navigation"]) != 4:
-        raise ValueError("Die Mobile-Navigation muss genau vier Einträge enthalten.")
-    known_ids = {"settings", "account", "learn", "code"}
-    navigation = []
+    if not isinstance(data["navigation"], list) or len(data["navigation"]) not in (3, 4):
+        raise ValueError("Die Hauptnavigation muss genau drei Einträge enthalten.")
+    expected_ids = {"chat", "learn", "code"}
+    legacy_ids = {"settings", "account", "learn", "code"}
+    raw_ids = [
+        item.get("id") for item in data["navigation"] if isinstance(item, dict)
+    ]
+    legacy_navigation = (
+        len(data["navigation"]) == 4
+        and all(isinstance(item_id, str) for item_id in raw_ids)
+        and set(raw_ids) == legacy_ids
+    )
+    known_ids = legacy_ids if legacy_navigation else expected_ids
+    known_targets = expected_ids | ({"settings", "account"} if legacy_navigation else set())
+    navigation_by_id = {}
     seen = set()
     for item in data["navigation"]:
         if not isinstance(item, dict) or set(item) != {
@@ -430,29 +451,38 @@ def validate_ui_config(data):
         }:
             raise ValueError("Ein Navigationseintrag ist ungültig.")
         item_id = item["id"]
-        if item_id not in known_ids or item_id in seen:
+        if not isinstance(item_id, str) or item_id not in known_ids or item_id in seen:
             raise ValueError("Navigationseintrag hat eine unbekannte oder doppelte ID.")
         seen.add(item_id)
         label = item["label"]
         if (not isinstance(label, str) or not label.strip() or len(label) > 28
                 or any(ord(char) < 32 for char in label)):
             raise ValueError("Navigationsbeschriftungen müssen 1–28 Zeichen lang sein.")
-        if item["target"] not in known_ids:
+        if not isinstance(item["target"], str) or item["target"] not in known_targets:
             raise ValueError("Navigationsziel ist nicht zulässig.")
         if not isinstance(item["visible"], bool):
             raise ValueError("Sichtbarkeit muss ein Boolean sein.")
         outline = sanitize_ui_svg(item["outlineSvg"])
         filled = sanitize_ui_svg(item["filledSvg"])
-        navigation.append({
+        navigation_by_id[item_id] = {
             "id": item_id,
             "label": label.strip(),
             "target": item["target"],
             "visible": item["visible"],
             "outlineSvg": outline,
             "filledSvg": filled,
-        })
+        }
     if seen != known_ids:
-        raise ValueError("Alle vier Navigationseinträge müssen vorhanden sein.")
+        raise ValueError("Die Hauptnavigation muss Chat, Lernen und Code enthalten.")
+    if legacy_navigation:
+        navigation = default_ui_config()["navigation"]
+        for item in navigation:
+            previous = navigation_by_id.get(item["id"])
+            if previous:
+                previous["target"] = item["target"]
+                item.update(previous)
+    else:
+        navigation = [navigation_by_id[item_id] for item_id in ("chat", "learn", "code")]
 
     motion = data["motion"]
     motion_sections = {"navigation", "icons", "sidebar", "dialogs", "messages"}
@@ -700,11 +730,7 @@ def _handle_ui_get(handler, path):
             payload = {
                 "config": load_ui_config(),
                 "icons": build_ui_icon_catalog(),
-                "routes": {
-                    "chat": CHAT_PORT,
-                    "learn": get_lern_port(),
-                    "code": get_code_port(),
-                },
+                "routes": {"chat": "/", "learn": "/lernen", "code": "/code"},
             }
         except (OSError, RuntimeError) as error:
             print("UI-Konfiguration konnte nicht bereitgestellt werden: %s" % error)
@@ -5155,7 +5181,7 @@ class LernHandler(BaseHTTPRequestHandler):
             parsed = urlparse(self.path)
             if _handle_ui_get(self, parsed.path):
                 return
-            if parsed.path in ("/", "/lern", "/lern.html"):
+            if parsed.path in ("/lernen", "/lern", "/lern.html"):
                 try:
                     with open(LERN_PATH, "rb") as f:
                         body = f.read()
@@ -6492,6 +6518,56 @@ class CodeHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "Unbekannter Endpunkt."})
 
 
+class UnifiedHandler(ChatHandler, LernHandler, CodeHandler):
+    """Dispatch the existing feature handlers through one same-origin listener."""
+
+    def _handler_for_path(self):
+        path = urlparse(self.path).path
+        if (path in ("/lernen", "/lern", "/lern.html", "/api/lern")
+                or path.startswith("/api/lern/")):
+            return LernHandler
+        if path in ("/code", "/code.html", "/api/code") or path.startswith("/api/code/"):
+            return CodeHandler
+        return ChatHandler
+
+    def _origin_ok(self):
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True
+        try:
+            parsed = urlparse(origin)
+            scheme = "https" if isinstance(self.connection, ssl.SSLSocket) else "http"
+            return (parsed.scheme == scheme
+                    and parsed.netloc.lower() == (self.headers.get("Host") or "").lower())
+        except Exception:
+            return False
+
+    def _read_json(self, max_bytes=None):
+        if max_bytes is None:
+            handler = self._handler_for_path()
+            max_bytes = 128 * 1024 if handler is LernHandler else 2 * 1024 * 1024
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return None
+        if length <= 0 or length > max_bytes:
+            self.close_connection = length > max_bytes
+            return None
+        try:
+            return json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None
+
+    def do_GET(self):
+        return self._handler_for_path().do_GET(self)
+
+    def do_POST(self):
+        return self._handler_for_path().do_POST(self)
+
+    def do_DELETE(self):
+        return self._handler_for_path().do_DELETE(self)
+
+
 def run():
     load_config()
     tls_context, tls_host = build_tls_context()
@@ -6502,45 +6578,35 @@ def run():
     code_dir()
     make_zip()
     ensure_models()
-    lern_port = get_lern_port()
-    code_port = get_code_port()
-    servers = []
-    for port, handler, label in ((CHAT_PORT, ChatHandler, "Chat"),
-                                 (lern_port, LernHandler, "Lern-KI"),
-                                 (code_port, CodeHandler, "Code")):
-        try:
-            httpd = ThreadingHTTPServer(("0.0.0.0", port), handler)
-            if tls_context:
-                httpd.socket = tls_context.wrap_socket(httpd.socket, server_side=True)
-        except OSError as e:
-            if e.errno in (errno.EADDRINUSE, errno.EACCES):
-                print("Fehler: Port %d (%s) ist bereits belegt. Prüfe config.json (LERN_PORT/CODE_PORT)." % (port, label))
-                sys.exit(1)
-            raise
-        httpd.daemon_threads = True
-        servers.append((httpd, label, port))
+    try:
+        httpd = ThreadingHTTPServer(("0.0.0.0", CHAT_PORT), UnifiedHandler)
+        if tls_context:
+            httpd.socket = tls_context.wrap_socket(httpd.socket, server_side=True)
+    except OSError as error:
+        if error.errno in (errno.EADDRINUSE, errno.EACCES):
+            print("Fehler: Port %d (OpenChat) ist bereits belegt." % CHAT_PORT)
+            sys.exit(1)
+        raise
+    httpd.daemon_threads = True
     scheme = "https" if tls_context else "http"
     host = tls_host or lan_ip()
     print("──────────────────────────────────────────────")
-    print("  Pi Chat läuft.")
-    for httpd, label, port in servers:
-        print("  %-8s %s://%s:%d" % (label + ":", scheme, host, port))
+    print("  OpenChat läuft.")
+    print("  OpenChat %s://%s:%d" % (scheme, host, CHAT_PORT))
     if tls_context and not tls_host:
         print("  Hinweis: Setze TLS_HOST auf den Hostnamen, der im Zertifikat steht.")
     print("  Code-Ordner: " + code_dir())
     print("  Beenden mit Strg+C.")
     print("──────────────────────────────────────────────")
-    for httpd, label, port in servers:
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
         while True:
             time.sleep(1)
     except KeyboardInterrupt:
-        print("\nPi Chat beendet.")
+        print("\nOpenChat beendet.")
     finally:
-        for httpd, label, port in servers:
-            httpd.shutdown()
-            httpd.server_close()
+        httpd.shutdown()
+        httpd.server_close()
 
 
 if __name__ == "__main__":
