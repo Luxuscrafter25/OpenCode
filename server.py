@@ -47,12 +47,32 @@ CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 DB_PATH = os.path.join(BASE_DIR, "chat.db")
 LEARN_DB_PATH = os.path.join(BASE_DIR, "learn_chats.db")
 CODE_DB_PATH = os.path.join(BASE_DIR, "code_chats.db")
-INDEX_PATH = os.path.join(BASE_DIR, "index.html")
-LERN_PATH = os.path.join(BASE_DIR, "lern.html")
-CODE_HTML = os.path.join(BASE_DIR, "code.html")
+PUBLIC_DIR = os.path.join(BASE_DIR, "public")
+PUBLIC_CSS_DIR = os.path.join(PUBLIC_DIR, "css")
+PUBLIC_JS_DIR = os.path.join(PUBLIC_DIR, "js")
+INDEX_PATH = os.path.join(PUBLIC_DIR, "index.html")
+LERN_PATH = os.path.join(PUBLIC_DIR, "lern.html")
+CODE_HTML = os.path.join(PUBLIC_DIR, "code.html")
 UI_CONFIG_PATH = os.path.join(BASE_DIR, "ui_config.json")
 UI_MANAGE_PATH = os.path.join(BASE_DIR, "manage.html")
-UI_SCRIPT_PATH = os.path.join(BASE_DIR, "openchat-ui.js")
+UI_SCRIPT_PATH = os.path.join(PUBLIC_JS_DIR, "openchat-ui.js")
+UI_STYLES_PATH = os.path.join(PUBLIC_CSS_DIR, "design-system.css")
+UI_PAGE_ASSET_PATHS = {
+    "/css/chat.css": os.path.join(PUBLIC_CSS_DIR, "chat.css"),
+    "/css/learn.css": os.path.join(PUBLIC_CSS_DIR, "learn.css"),
+    "/css/code.css": os.path.join(PUBLIC_CSS_DIR, "code.css"),
+    "/js/chat-renderer.js": os.path.join(PUBLIC_JS_DIR, "chat-renderer.js"),
+    "/js/chat-app.js": os.path.join(PUBLIC_JS_DIR, "chat-app.js"),
+    "/js/learn-app.js": os.path.join(PUBLIC_JS_DIR, "learn-app.js"),
+    "/js/code-app.js": os.path.join(PUBLIC_JS_DIR, "code-app.js"),
+    "/chat.css": os.path.join(PUBLIC_CSS_DIR, "chat.css"),
+    "/learn.css": os.path.join(PUBLIC_CSS_DIR, "learn.css"),
+    "/code.css": os.path.join(PUBLIC_CSS_DIR, "code.css"),
+    "/chat-renderer.js": os.path.join(PUBLIC_JS_DIR, "chat-renderer.js"),
+    "/chat-app.js": os.path.join(PUBLIC_JS_DIR, "chat-app.js"),
+    "/learn-app.js": os.path.join(PUBLIC_JS_DIR, "learn-app.js"),
+    "/code-app.js": os.path.join(PUBLIC_JS_DIR, "code-app.js"),
+}
 UI_MANAGE_SCRIPT_PATH = os.path.join(BASE_DIR, "manage.js")
 ZIP_PATH = os.path.join(BASE_DIR, "pi-chat.zip")
 CACHE_PATH = os.path.join(BASE_DIR, "models_cache.json")
@@ -676,7 +696,26 @@ def _ui_send_bytes(handler, status, body, content_type, csp=False):
 
 
 def _handle_ui_get(handler, path):
-    if path == "/openchat-ui.js":
+    if path in UI_PAGE_ASSET_PATHS:
+        try:
+            with open(UI_PAGE_ASSET_PATHS[path], "rb") as file:
+                body = file.read()
+        except OSError:
+            _ui_send_bytes(handler, 500, b"UI page asset unavailable.", "text/plain; charset=utf-8")
+            return True
+        content_type = "text/css; charset=utf-8" if path.endswith(".css") else "application/javascript; charset=utf-8"
+        _ui_send_bytes(handler, 200, body, content_type)
+        return True
+    if path in ("/css/design-system.css", "/design-system.css"):
+        try:
+            with open(UI_STYLES_PATH, "rb") as file:
+                body = file.read()
+        except OSError:
+            _ui_send_bytes(handler, 500, b"UI stylesheet unavailable.", "text/plain; charset=utf-8")
+            return True
+        _ui_send_bytes(handler, 200, body, "text/css; charset=utf-8")
+        return True
+    if path in ("/js/openchat-ui.js", "/openchat-ui.js"):
         try:
             with open(UI_SCRIPT_PATH, "rb") as file:
                 body = file.read()
@@ -790,6 +829,56 @@ CHAT_SYSTEM = (
     "Die Chat-Oberfläche kann deine Antwort als .docx, .pptx oder .xlsx herunterladen; "
     "behaupte nicht, eine Datei bereits gespeichert zu haben."
 )
+CHAT_CREATION_MODES = {
+    "artifact": (
+        "Creation mode: Artifact. Deliver a complete, polished, directly usable "
+        "artifact in the response. Do not claim that it was saved unless the user "
+        "explicitly saves it."
+    ),
+    "website": (
+        "Creation mode: Website. Produce a complete responsive single-file HTML "
+        "website in a fenced html code block. Do not claim that it is hosted or "
+        "deployed."
+    ),
+    "code_project": (
+        "Creation mode: Code project. Structure the answer as a small project with "
+        "explicit file paths and complete code for each requested file. Do not claim "
+        "to have written files to disk."
+    ),
+    "document": (
+        "Creation mode: Document. Produce a complete, well-structured document with "
+        "clear headings and suitable tables or lists. Keep it ready for the existing "
+        "document export controls."
+    ),
+    "presentation": (
+        "Creation mode: Presentation. Produce complete slide content using '## Folie: "
+        "Title' headings and concise, presentation-ready bullets. Keep the answer "
+        "ready for the existing PowerPoint export controls."
+    ),
+    "spreadsheet": (
+        "Creation mode: Spreadsheet. Provide complete, consistently shaped tabular "
+        "data with a clear header row, ready for the existing spreadsheet export."
+    ),
+    "diagram": (
+        "Creation mode: Diagram. Provide a valid Mermaid diagram in a fenced mermaid "
+        "block and a short explanation. Ensure node identifiers and edges are valid."
+    ),
+}
+
+
+def normalize_chat_creation_mode(mode):
+    if mode in (None, ""):
+        return None
+    if not isinstance(mode, str) or mode not in CHAT_CREATION_MODES:
+        raise ValueError("Der ausgewählte Erstellungsmodus ist ungültig.")
+    return mode
+
+
+def chat_creation_mode_instruction(mode):
+    normalized = normalize_chat_creation_mode(mode)
+    return CHAT_CREATION_MODES.get(normalized, "")
+
+
 LERN_SYSTEM = (
     "Du bist eine hilfreiche, geduldige Lern-KI und antwortest auf Deutsch. "
     "Beantworte die konkrete Frage direkt, verständlich und passend kurz; erkläre schwierige "
@@ -4143,13 +4232,26 @@ def code_agent_loop(sess, write):
 
 
 def make_zip():
-    # Wichtig: zippt NUR die HTML-Dateien – server.py (mit Key) bleibt draußen.
+    # Package local frontend assets, but never include the server or credentials.
     try:
         with zipfile.ZipFile(ZIP_PATH, "w", zipfile.ZIP_DEFLATED) as z:
-            for nm, p in (("index.html", INDEX_PATH), ("lern.html", LERN_PATH), ("code.html", CODE_HTML)):
+            for nm, p in (
+                ("public/index.html", INDEX_PATH),
+                ("public/lern.html", LERN_PATH),
+                ("public/code.html", CODE_HTML),
+                ("public/js/openchat-ui.js", UI_SCRIPT_PATH),
+                ("public/css/design-system.css", UI_STYLES_PATH),
+                ("public/css/chat.css", UI_PAGE_ASSET_PATHS["/css/chat.css"]),
+                ("public/css/learn.css", UI_PAGE_ASSET_PATHS["/css/learn.css"]),
+                ("public/css/code.css", UI_PAGE_ASSET_PATHS["/css/code.css"]),
+                ("public/js/chat-renderer.js", UI_PAGE_ASSET_PATHS["/js/chat-renderer.js"]),
+                ("public/js/chat-app.js", UI_PAGE_ASSET_PATHS["/js/chat-app.js"]),
+                ("public/js/learn-app.js", UI_PAGE_ASSET_PATHS["/js/learn-app.js"]),
+                ("public/js/code-app.js", UI_PAGE_ASSET_PATHS["/js/code-app.js"]),
+            ):
                 if os.path.exists(p):
                     z.write(p, nm)
-        print("pi-chat.zip erstellt (nur HTML, ohne Key).")
+        print("pi-chat.zip created (frontend only; server and keys excluded).")
     except Exception as e:
         print("Hinweis: pi-chat.zip konnte nicht erstellt werden: %s" % e)
 
@@ -4246,7 +4348,7 @@ class ChatHandler(BaseHTTPRequestHandler):
                     with open(INDEX_PATH, "rb") as f:
                         body = f.read()
                 except Exception:
-                    self._send_json(500, {"error": "index.html fehlt."})
+                    self._send_json(500, {"error": "public/index.html fehlt."})
                     return
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -4589,6 +4691,8 @@ class ChatHandler(BaseHTTPRequestHandler):
                     return
                 try:
                     images = validate_chat_images(data.get("images", []))
+                    creation_mode = normalize_chat_creation_mode(
+                        data.get("creation_mode"))
                 except ValueError as e:
                     self._send_json(400, {"error": str(e)})
                     return
@@ -4636,7 +4740,8 @@ class ChatHandler(BaseHTTPRequestHandler):
                     conn.execute("INSERT INTO messages(chat_id,role,content,reasoning,meta,created_at) VALUES(?,?,?,?,?,?)",
                                  (cid, "user", text, "", json.dumps({
                                      "images": [{"name": image["name"], "mime": image["mime"]}
-                                                for image in images]
+                                                for image in images],
+                                     "creation_mode": creation_mode,
                                  }, ensure_ascii=False), now))
                     conn.execute(
                         "UPDATE chats SET updated_at=? WHERE id=? AND user_id=?",
@@ -4661,7 +4766,8 @@ class ChatHandler(BaseHTTPRequestHandler):
                 history.insert(0, {
                     "role": "system",
                     "content": CHAT_SYSTEM + personalization_prompt(u["id"], "index")
-                    + _skill_prompt(skills),
+                    + _skill_prompt(skills)
+                    + chat_creation_mode_instruction(creation_mode),
                 })
                 sid = secrets.token_hex(16)
                 with STREAM_LOCK:
@@ -5186,7 +5292,7 @@ class LernHandler(BaseHTTPRequestHandler):
                     with open(LERN_PATH, "rb") as f:
                         body = f.read()
                 except Exception:
-                    self._send_json(500, {"error": "lern.html fehlt."})
+                    self._send_json(500, {"error": "public/lern.html fehlt."})
                     return
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -6274,7 +6380,7 @@ class CodeHandler(BaseHTTPRequestHandler):
                     with open(CODE_HTML, "rb") as f:
                         body = f.read()
                 except Exception:
-                    self._send_json(500, {"error": "code.html fehlt neben server.py."})
+                    self._send_json(500, {"error": "public/code.html fehlt."})
                     return
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")

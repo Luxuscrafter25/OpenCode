@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>OpenChat Code</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/css/code.css">
+<link rel="stylesheet" href="/css/design-system.css">
+</head>
+<body>
+<div id="errbox"></div>
+<div id="layout">
+<aside id="sidebar">
+  <div class="side-head">
+    <div class="side-brand"><span class="side-mark">✳</span><span>OpenChat Code</span></div>
+    <button id="sidebarCollapse" class="side-icon" type="button" aria-label="Seitenleiste einklappen" aria-expanded="true" title="Seitenleiste einklappen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+  </div>
+  <button id="newChatBtn" type="button" title="Neue Sitzung"><span class="plus" aria-hidden="true">+</span><span class="new-session-label">Neue Sitzung</span></button>
+  <div class="side-section">
+    <div class="side-label">Sitzungen</div>
+    <div id="sessionList"><div class="session-empty">Gespeicherte Sitzungen werden geladen …</div></div>
+  </div>
+  <div class="side-footer"><div id="workspaceLabel">Lokal gespeichert</div><a href="/?view=account">Konto und Einstellungen</a></div>
+</aside>
+<main id="app">
+<div id="topbar">
+  <button id="sidebarToggle" type="button" aria-label="Seitenleiste schließen" aria-expanded="true" title="Seitenleiste schließen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+  <span id="logo"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5c.5 0 .9.3 1 .8l1.2 5.2 4.6-2.6c.4-.2.9-.2 1.2.2.3.3.4.8.1 1.2l-2.6 4.5 5.2 1.2c.5.1.8.5.8 1s-.3.9-.8 1l-5.2 1.2 2.6 4.5c.2.4.2.9-.1 1.2-.3.3-.8.4-1.2.2l-4.6-2.6-1.2 5.2c-.1.5-.5.8-1 .8s-.9-.3-1-.8l-1.2-5.2-4.6 2.6c-.4.2-.9.1-1.2-.2-.3-.3-.4-.8-.1-1.2l2.6-4.5-5.2-1.2c-.5-.1-.8-.5-.8-1s.3-.9.8-1l5.2-1.2-2.6-4.5c-.2-.4-.2-.9.1-1.2.3-.3.8-.4 1.2-.2l4.6 2.6 1.2-5.2c.1-.5.5-.8 1-.8z"/></svg></span>
+  <span id="chatTitle">Neue Sitzung</span>
+  <button id="modelBtn" class="tbtn" type="button"><span class="lbl">Modell</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+  <button id="modeBtn" class="tbtn" type="button"><span class="lbl">Änderungen akzeptieren</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+  <button id="skillPickerBtn" class="skill-picker-btn" type="button" aria-haspopup="dialog" aria-controls="skillModal">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.7 4.6 4.6 1.7-4.6 1.7L12 15.6l-1.7-4.6L5.7 9.3l4.6-1.7L12 3Z"/><path d="m19 14 .9 2.4 2.4.9-2.4.9L19 21l-.9-2.8-2.4-.9 2.4-.9L19 14Z"/></svg>
+    <span id="skillPickerLabel">Skills · 0</span>
+  </button>
+  <button id="skillImportBtn" class="tbtn" type="button" title="Öffentlichen GitHub-Skill importieren">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+    <span class="lbl">Skill +</span>
+  </button>
+  <span id="status"></span>
+</div>
+<div id="scroll"><div class="inner" id="msgs"></div></div>
+<div id="composer"><div class="cwrap">
+  <textarea id="input" rows="1" placeholder="Beschreibe eine Aufgabe … OpenChat Code nutzt die verfügbaren Werkzeuge."></textarea>
+  <div class="crow">
+    <span class="chint" id="hint">Aufwand: Extra hoch · Verzeichnis: code_workspace</span>
+    <button id="sendBtn" type="button" title="Senden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></button>
+  </div>
+</div></div>
+</main>
+<div id="skillModal" class="skill-modal-backdrop" hidden>
+  <section class="skill-modal-card" role="dialog" aria-modal="true" aria-labelledby="skillModalTitle">
+    <div class="skill-modal-head"><h2 id="skillModalTitle">Skills für diesen Chat</h2><button id="skillClose" class="tbtn" type="button">Schließen</button></div>
+    <p class="skill-modal-description">Aktiviere einen oder mehrere Skills. Die Auswahl wird für diese Sitzung gespeichert und bei jeder Aufgabe an die KI mitgegeben.</p>
+    <input id="skillSearch" class="skill-search" type="search" placeholder="Skills durchsuchen …" aria-label="Skills durchsuchen">
+    <div id="skillList" class="skill-list" role="group" aria-label="Verfügbare Skills"></div>
+    <div class="skill-modal-footer"><span id="skillCount">0 Skills aktiv</span><button id="skillDone" type="button">Fertig</button></div>
+  </section>
+</div>
+</div>
+<div id="modelPanel" class="panel"></div>
+<div id="modePanel" class="panel"></div>
+
+<script src="/js/code-app.js"></script>
+<script src="/js/openchat-ui.js"></script>
+<script>window.OpenChatUI.start("code");</script>
+</body>
+</html>

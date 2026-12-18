@@ -1,201 +1,3 @@
-<!DOCTYPE html>
-<html lang="de">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>OpenChat Code</title>
-<link rel="icon" href="data:,">
-<style>
-:root{--bg:#0d0d0c;--bg2:#161514;--panel:#1b1a19;--panel2:#242321;--border:#2c2b29;--text:#e8e6e3;--muted:#98968f;--accent:#d97757;--accent-h:#c4643f;--blue:#7ab7f0;--userbg:#132433;--add:#0e2f4a;--addtx:#8fd0ff;--del:#3a1512;--deltx:#ff9d97}
-*{box-sizing:border-box}
-html,body{height:100%;margin:0;padding:0}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);overflow:hidden;font-size:14.5px;-webkit-tap-highlight-color:transparent}
-button{font:inherit;color:inherit}
-svg{display:inline-block;vertical-align:middle}
-#layout{height:100%;display:flex;min-width:0}
-#sidebar{width:264px;flex:0 0 264px;display:flex;flex-direction:column;background:#191918;border-right:1px solid var(--border);overflow:hidden;transition:width .18s ease,flex-basis .18s ease}
-.side-head{height:58px;display:flex;align-items:center;padding:0 13px;gap:9px;flex-shrink:0}
-.side-brand{display:flex;align-items:center;gap:9px;min-width:0;flex:1;font-size:14px;font-weight:600}
-.side-mark{color:var(--accent);font-size:21px}
-.side-icon{width:30px;height:30px;border:0;border-radius:7px;background:transparent;color:var(--muted);cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.side-icon:hover{background:var(--panel2);color:var(--text)}
-.side-icon svg{width:16px;height:16px}
-#newChatBtn{margin:8px 11px 15px;padding:10px 12px;border:1px solid #3b3936;border-radius:9px;background:transparent;text-align:left;cursor:pointer;font-size:13px;flex-shrink:0}
-#newChatBtn:hover{background:var(--panel2);border-color:#4a4743}
-#newChatBtn .plus{color:var(--accent);font-size:18px;margin-right:8px;vertical-align:-1px}
-.side-section{flex:1;min-height:0;overflow-y:auto;padding:0 8px}
-.side-label{padding:5px 8px 9px;color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
-#sessionList{display:flex;flex-direction:column;gap:2px}
-.session-empty{padding:8px;color:#77746e;font-size:12px;line-height:1.5}
-.session-item{width:100%;display:flex;align-items:center;gap:7px;padding:8px;border:0;border-radius:7px;background:transparent;color:#c9c7c2;text-align:left;cursor:pointer;font-size:12.5px;line-height:1.35}
-.session-item:hover{background:#242321}
-.session-item.active{background:#2b2926;color:var(--text)}
-.session-item .session-dot{width:7px;height:7px;border:1px solid #827d74;border-radius:50%;flex-shrink:0}
-.session-item.active .session-dot{background:var(--accent);border-color:var(--accent)}
-.session-item .session-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
-.side-footer{border-top:1px solid var(--border);padding:11px 14px;color:var(--muted);font-size:11px;overflow:hidden;flex-shrink:0}
-.side-footer a{display:block;margin-top:8px;color:var(--muted);text-decoration:none}
-.side-footer a:hover{color:var(--text)}
-#app{flex:1;min-width:0;height:100%;display:flex;flex-direction:column}
-body.sidebar-collapsed #sidebar{width:0;flex-basis:0;border-right:0}
-#errbox{position:fixed;top:0;left:0;right:0;z-index:999;display:none}
-.erritem{background:#b3261e;color:#fff;font:12px/1.5 Menlo,Consolas,monospace;padding:8px 40px 8px 12px;white-space:pre-wrap;position:relative}
-.erritem button{position:absolute;top:4px;right:6px;background:none;border:0;color:#fff;font-size:16px;cursor:pointer;padding:4px 8px}
-#topbar{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--bg)}
-.tbtn{display:flex;align-items:center;gap:7px;background:none;border:1px solid var(--border);border-radius:9px;padding:6px 11px;color:var(--text);font-size:13px;cursor:pointer;max-width:46%}
-.tbtn:hover{background:var(--panel2)}
-.tbtn svg{width:14px;height:14px;color:var(--muted);flex-shrink:0}
-.tbtn .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#logo{color:var(--accent);line-height:0;margin-right:2px}
-#logo svg{width:20px;height:20px}
-#chatTitle{font-size:13px;color:#c9c7c2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:22vw;margin-right:4px}
-#sidebarToggle{border:0;background:transparent;border-radius:7px;width:30px;height:30px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--muted);flex-shrink:0}
-#sidebarToggle:hover{background:var(--panel2);color:var(--text)}
-#sidebarToggle svg{width:17px;height:17px}
-#status{margin-left:auto;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40%}
-.skill-picker-btn{max-width:150px;border:1px solid var(--border);border-radius:9px;background:var(--bg2);color:var(--muted);padding:6px 10px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.skill-picker-btn:hover,.skill-picker-btn.has-skills{border-color:var(--accent);color:var(--text)}
-.skill-modal-backdrop[hidden]{display:none}
-.skill-modal-backdrop{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.68)}
-.skill-modal-card{width:min(560px,100%);max-height:85vh;display:flex;flex-direction:column;padding:18px;border:1px solid var(--border);border-radius:15px;background:var(--panel);box-shadow:0 12px 40px rgba(0,0,0,.4)}
-.skill-modal-head{display:flex;align-items:center;gap:12px}
-.skill-modal-head h2{flex:1;margin:0;font-size:18px}
-.skill-modal-description{color:var(--muted);font-size:13px;line-height:1.5;margin:10px 0}
-.skill-search{width:100%;border:1px solid var(--border);border-radius:9px;background:var(--bg);color:var(--text);padding:10px 12px;font:inherit}
-.skill-list{display:flex;flex-direction:column;gap:7px;max-height:min(56vh,480px);min-height:90px;overflow-y:auto;overscroll-behavior:contain;padding:2px 4px 2px 0;margin-top:10px}
-.skill-option{display:flex;align-items:flex-start;gap:11px;padding:11px 12px;border:1px solid var(--border);border-radius:10px;cursor:pointer}
-.skill-option:hover{background:var(--panel2)}
-.skill-option input{margin:3px 0 0;accent-color:var(--accent);flex:0 0 auto}
-.skill-option-copy{min-width:0}
-.skill-option-name{display:block;font-size:13px;font-weight:600}
-.skill-option-description{display:block;margin-top:3px;color:var(--muted);font-size:12px;line-height:1.4}
-.skill-modal-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;color:var(--muted);font-size:12px}
-.skill-modal-footer button{border:0;border-radius:8px;background:var(--accent);color:#fff;padding:8px 14px;cursor:pointer}
-#scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:18px 16px}
-.inner{max-width:860px;margin:0 auto}
-.msg{margin:14px 0}
-.msg.user{background:var(--userbg);color:var(--blue);padding:10px 14px;border-radius:10px;white-space:pre-wrap;word-wrap:break-word;line-height:1.5}
-.msg.ai{line-height:1.65;word-wrap:break-word}
-.msg.ai .stream-content{white-space:pre-wrap;word-wrap:break-word}
-.stream-caret{display:inline-block;width:2px;height:1.08em;margin-left:2px;background:var(--accent);vertical-align:-.15em;animation:streamCaretBlink .9s steps(1,end) infinite}
-@keyframes streamCaretBlink{0%,55%{opacity:1}56%,100%{opacity:0}}
-.msg.ai p{margin:8px 0}
-.msg.ai h1,.msg.ai h2,.msg.ai h3{margin:14px 0 6px;line-height:1.3}
-.msg.ai ul,.msg.ai ol{margin:8px 0;padding-left:22px}
-.msg.ai li{margin:3px 0}
-.msg.ai a{color:var(--blue)}
-.msg.ai code{background:var(--bg2);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-size:.88em;font-family:Menlo,Consolas,monospace}
-.gedanken{border-left:2px solid #3a3937;margin:8px 0;padding:2px 0 2px 12px;color:var(--muted)}
-.g-head{cursor:pointer;font-size:13px;display:flex;align-items:center;-webkit-user-select:none;user-select:none}
-.g-head .chev{margin-right:7px;transition:transform .15s;line-height:0}
-.g-head .chev svg{width:12px;height:12px}
-.g-head.open .chev{transform:rotate(90deg)}
-.g-body{white-space:pre-wrap;word-wrap:break-word;font-size:12.5px;margin-top:6px;max-height:260px;overflow:auto;-webkit-overflow-scrolling:touch;display:none}
-.tgroup{margin:10px 0}
-.t-head{cursor:pointer;color:var(--muted);font-size:13px;display:flex;align-items:center;-webkit-user-select:none;user-select:none}
-.t-head:hover{color:var(--text)}
-.t-head .chev{margin-right:7px;transition:transform .15s;line-height:0}
-.t-head .chev svg{width:12px;height:12px}
-.t-head.open .chev{transform:rotate(90deg)}
-.t-body{margin:6px 0 0 5px;border-left:1px solid var(--border);padding-left:12px;display:none}
-.t-item{margin:8px 0}
-.t-kind{font-size:12px;color:var(--muted);margin-bottom:4px}
-.t-cmd{background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font:12px/1.5 Menlo,Consolas,monospace;color:var(--text);white-space:pre-wrap;word-wrap:break-word;margin:0}
-.t-out{background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font:12px/1.5 Menlo,Consolas,monospace;color:var(--muted);white-space:pre-wrap;word-wrap:break-word;margin:6px 0 0;max-height:240px;overflow:auto}
-.t-out.bad{color:var(--deltx)}
-.codeblock{border:1px solid var(--border);border-radius:10px;margin:10px 0;overflow:hidden;background:var(--bg2)}
-.cb-head{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;color:var(--muted);font-size:12px;border-bottom:1px solid var(--border)}
-.cb-copy{background:none;border:0;color:var(--muted);cursor:pointer;font-size:12px;padding:2px 6px;border-radius:6px}
-.cb-copy:hover{background:var(--panel2);color:var(--text)}
-pre.cb-body{margin:0;padding:10px;font:12.5px/1.55 Menlo,Consolas,monospace;overflow-x:auto;color:var(--text);white-space:pre}
-.diff{font:12.5px/1.55 Menlo,Consolas,monospace;margin:10px 0;border:1px solid var(--border);border-radius:10px;overflow:hidden}
-.df-head{padding:6px 10px;color:var(--muted);font-size:12px;background:var(--bg2);border-bottom:1px solid var(--border)}
-.df-line{padding:1px 10px;white-space:pre-wrap;word-wrap:break-word}
-.df-add{background:var(--add);color:var(--addtx)}
-.df-del{background:var(--del);color:var(--deltx)}
-.df-ctx{color:var(--muted)}
-.perm{border:1px solid #6a4a2f;background:#241a10;border-radius:10px;padding:10px 12px;margin:10px 0;font-size:13px}
-.perm .pt{color:#e8c39a;font-weight:600;margin-bottom:4px}
-.perm pre{margin:6px 0 0;font:12px/1.5 Menlo,Consolas,monospace;color:var(--muted);white-space:pre-wrap;word-wrap:break-word}
-.perm button{margin-right:8px;margin-top:10px;padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);color:var(--text);cursor:pointer;font-size:13px}
-.perm button.ok{background:var(--accent);border-color:var(--accent);color:#fff}
-#composer{padding:12px 16px 16px;border-top:1px solid var(--border);background:var(--bg)}
-.cwrap{max-width:860px;margin:0 auto}
-#input{width:100%;background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;color:var(--text);font:inherit;font-size:15px;resize:none;outline:none;max-height:180px;display:block;line-height:1.5}
-#input:focus{border-color:#3d3c3a}
-.crow{display:flex;align-items:center;margin-top:8px}
-.chint{color:var(--muted);font-size:12px}
-#sendBtn{margin-left:auto;width:34px;height:34px;border-radius:50%;background:var(--accent);color:#fff;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-#sendBtn:hover{background:var(--accent-h)}
-#sendBtn svg{width:16px;height:16px}
-#sendBtn.stopping{background:var(--panel2);color:var(--text)}
-.panel{position:fixed;display:none;background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.55);z-index:60;width:270px;max-width:92vw;max-height:70vh;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px}
-.p-head{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:12px;padding:8px 10px 6px}
-.kbds span{display:inline-block;border:1px solid var(--border);border-radius:5px;padding:1px 5px;font-size:10px;color:var(--muted);background:var(--bg2);margin-left:4px}
-.p-item{display:flex;align-items:center;padding:8px 10px;border-radius:8px;font-size:13.5px;cursor:pointer}
-.p-item:hover{background:var(--panel2)}
-.p-item.sel{background:var(--panel2)}
-.p-item .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.p-item .ck{width:18px;line-height:0;color:var(--text);flex-shrink:0}
-.p-item .ck svg{width:15px;height:15px}
-.p-item .ix{width:16px;text-align:right;color:var(--muted);font-size:12px;flex-shrink:0}
-.p-item.dis{opacity:.45;cursor:default}
-.p-item.dis:hover{background:none}
-.p-sub{font-size:11.5px;color:var(--muted);margin-top:1px}
-.p-sep{border-top:1px solid var(--border);margin:6px 4px}
-@media (max-width:760px){#sidebar{position:fixed;z-index:120;left:0;top:0;bottom:0;width:min(280px,86vw);flex-basis:0;transform:translateX(-105%);box-shadow:none;transition:transform .18s ease}body.sidebar-open #sidebar{transform:translateX(0);box-shadow:12px 0 36px rgba(0,0,0,.4)}body.sidebar-open:after{content:"";position:fixed;inset:0;background:rgba(0,0,0,.52);z-index:110}body.sidebar-collapsed #sidebar{width:min(280px,86vw);flex-basis:0}#chatTitle{display:none}}
-@media (max-width:600px){#scroll{padding:12px 10px}#topbar{padding:8px 10px}#status{display:none}.tbtn{padding:6px 8px}.tbtn .lbl{max-width:95px}}
-</style>
-</head>
-<body>
-<div id="errbox"></div>
-<div id="layout">
-<aside id="sidebar">
-  <div class="side-head">
-    <div class="side-brand"><span class="side-mark">✳</span><span>OpenChat Code</span></div>
-    <button id="sidebarCollapse" class="side-icon" type="button" title="Seitenleiste schließen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
-  </div>
-  <button id="newChatBtn" type="button"><span class="plus">+</span>Neue Sitzung</button>
-  <div class="side-section">
-    <div class="side-label">Sitzungen</div>
-    <div id="sessionList"><div class="session-empty">Gespeicherte Sitzungen werden geladen …</div></div>
-  </div>
-  <div class="side-footer"><div id="workspaceLabel">Lokal gespeichert</div><a href="/?view=account">Konto und Einstellungen</a></div>
-</aside>
-<main id="app">
-<div id="topbar">
-  <button id="sidebarToggle" type="button" title="Seitenleiste öffnen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
-  <span id="logo"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5c.5 0 .9.3 1 .8l1.2 5.2 4.6-2.6c.4-.2.9-.2 1.2.2.3.3.4.8.1 1.2l-2.6 4.5 5.2 1.2c.5.1.8.5.8 1s-.3.9-.8 1l-5.2 1.2 2.6 4.5c.2.4.2.9-.1 1.2-.3.3-.8.4-1.2.2l-4.6-2.6-1.2 5.2c-.1.5-.5.8-1 .8s-.9-.3-1-.8l-1.2-5.2-4.6 2.6c-.4.2-.9.1-1.2-.2-.3-.3-.4-.8-.1-1.2l2.6-4.5-5.2-1.2c-.5-.1-.8-.5-.8-1s.3-.9.8-1l5.2-1.2-2.6-4.5c-.2-.4-.2-.9.1-1.2.3-.3.8-.4 1.2-.2l4.6 2.6 1.2-5.2c.1-.5.5-.8 1-.8z"/></svg></span>
-  <span id="chatTitle">Neue Sitzung</span>
-  <button id="modelBtn" class="tbtn" type="button"><span class="lbl">Modell</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
-  <button id="modeBtn" class="tbtn" type="button"><span class="lbl">Änderungen akzeptieren</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
-  <button id="skillPickerBtn" class="skill-picker-btn" type="button" aria-haspopup="dialog" aria-controls="skillModal"><span id="skillPickerLabel">Skills · 0</span></button>
-  <button id="skillImportBtn" class="tbtn" type="button" title="Öffentlichen GitHub-Skill importieren"><span class="lbl">Skill +</span></button>
-  <span id="status"></span>
-</div>
-<div id="scroll"><div class="inner" id="msgs"></div></div>
-<div id="composer"><div class="cwrap">
-  <textarea id="input" rows="1" placeholder="Beschreibe eine Aufgabe … OpenChat Code nutzt die verfügbaren Werkzeuge."></textarea>
-  <div class="crow">
-    <span class="chint" id="hint">Aufwand: Extra hoch · Verzeichnis: code_workspace</span>
-    <button id="sendBtn" type="button" title="Senden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></button>
-  </div>
-</div></div>
-</main>
-<div id="skillModal" class="skill-modal-backdrop" hidden>
-  <section class="skill-modal-card" role="dialog" aria-modal="true" aria-labelledby="skillModalTitle">
-    <div class="skill-modal-head"><h2 id="skillModalTitle">Skills für diesen Chat</h2><button id="skillClose" class="tbtn" type="button">Schließen</button></div>
-    <p class="skill-modal-description">Aktiviere einen oder mehrere Skills. Die Auswahl wird für diese Sitzung gespeichert und bei jeder Aufgabe an die KI mitgegeben.</p>
-    <input id="skillSearch" class="skill-search" type="search" placeholder="Skills durchsuchen …" aria-label="Skills durchsuchen">
-    <div id="skillList" class="skill-list" role="group" aria-label="Verfügbare Skills"></div>
-    <div class="skill-modal-footer"><span id="skillCount">0 Skills aktiv</span><button id="skillDone" type="button">Fertig</button></div>
-  </section>
-</div>
-</div>
-<div id="modelPanel" class="panel"></div>
-<div id="modePanel" class="panel"></div>
-
-<script>
 (function () {
   "use strict";
   window.onerror = function (msg, src, line, col) {
@@ -694,10 +496,12 @@ pre.cb-body{margin:0;padding:10px;font:12.5px/1.55 Menlo,Consolas,monospace;over
     for (var i = 0; i < state.chats.length; i++) {
       (function (chat) {
         var item = el("button", "session-item" + (chat.id === state.chatId ? " active" : ""));
+        var title = chat.title || "Neue Sitzung";
         item.type = "button";
-        item.title = chat.title;
-        item.appendChild(el("span", "session-dot"));
-        item.appendChild(el("span", "session-title", chat.title));
+        item.title = title;
+        item.setAttribute("aria-label", title);
+        item.appendChild(el("span", "session-dot", title.charAt(0).toUpperCase()));
+        item.appendChild(el("span", "session-title", title));
         item.onclick = function () { loadChat(chat.id); };
         list.appendChild(item);
       })(state.chats[i]);
@@ -773,7 +577,7 @@ pre.cb-body{margin:0;padding:10px;font:12.5px/1.55 Menlo,Consolas,monospace;over
   function updateSkillPickerButton() {
     var button = $("skillPickerBtn");
     $("skillPickerLabel").textContent = "Skills · " + state.skillIds.length;
-    button.className = "skill-picker-btn" + (state.skillIds.length ? " has-skills" : "");
+    button.classList.toggle("has-skills", state.skillIds.length > 0);
     $("skillCount").textContent = state.skillIds.length
       + (state.skillIds.length === 1 ? " Skill aktiv" : " Skills aktiv");
   }
@@ -901,24 +705,48 @@ pre.cb-body{margin:0;padding:10px;font:12.5px/1.55 Menlo,Consolas,monospace;over
   function closeSidebarOnMobile() {
     if (window.innerWidth <= 760) { document.body.classList.remove("sidebar-open"); }
   }
+  function updateSidebarButtons() {
+    var mobile = window.innerWidth <= 760;
+    var open = mobile
+      ? document.body.classList.contains("sidebar-open")
+      : !document.body.classList.contains("sidebar-collapsed");
+    var label = open
+      ? (mobile ? "Seitenleiste schließen" : "Seitenleiste einklappen")
+      : (mobile ? "Seitenleiste öffnen" : "Seitenleiste erweitern");
+    ["sidebarToggle", "sidebarCollapse"].forEach(function (id) {
+      var button = $(id);
+      button.setAttribute("aria-label", label);
+      button.setAttribute("title", label);
+      button.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  }
   function toggleSidebar() {
     if (window.innerWidth <= 760) {
       document.body.classList.toggle("sidebar-open");
+      updateSidebarButtons();
       return;
     }
     var collapsed = document.body.classList.toggle("sidebar-collapsed");
     LS.set("cc_sidebar", collapsed ? "1" : "0");
+    updateSidebarButtons();
   }
 
   function init() {
     if (LS.get("cc_sidebar") === "1" && window.innerWidth > 760) {
       document.body.classList.add("sidebar-collapsed");
     }
+    updateSidebarButtons();
     $("sidebarToggle").onclick = toggleSidebar;
     $("sidebarCollapse").onclick = toggleSidebar;
     $("newChatBtn").onclick = newChat;
     window.addEventListener("resize", function () {
-      if (window.innerWidth > 760) { document.body.classList.remove("sidebar-open"); }
+      if (window.innerWidth <= 760) {
+        document.body.classList.remove("sidebar-collapsed");
+      } else {
+        document.body.classList.remove("sidebar-open");
+        document.body.classList.toggle("sidebar-collapsed", LS.get("cc_sidebar") === "1");
+      }
+      updateSidebarButtons();
     });
     $("modelBtn").onclick = function () {
       var p = $("modelPanel");
@@ -997,8 +825,3 @@ pre.cb-body{margin:0;padding:10px;font:12.5px/1.55 Menlo,Consolas,monospace;over
   }
   try { init(); } catch (e) { showErr((e && e.message) ? e.message : String(e)); }
 })();
-</script>
-<script src="/openchat-ui.js"></script>
-<script>window.OpenChatUI.start("code");</script>
-</body>
-</html>

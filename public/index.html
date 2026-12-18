@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>OpenChat</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/css/chat.css">
+<link rel="stylesheet" href="/css/design-system.css">
+</head>
+<body>
+<div id="errbox"></div>
+<div id="banner"><span id="bannerText"></span><button id="bannerBtn" type="button">Erneut prüfen</button></div>
+
+<div id="authView">
+  <div class="auth-card">
+    <div class="auth-star"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5c.5 0 .9.3 1 .8l1.2 5.2 4.6-2.6c.4-.2.9-.2 1.2.2.3.3.4.8.1 1.2l-2.6 4.5 5.2 1.2c.5.1.8.5.8 1s-.3.9-.8 1l-5.2 1.2 2.6 4.5c.2.4.2.9-.1 1.2-.3.3-.8.4-1.2.2l-4.6-2.6-1.2 5.2c-.1.5-.5.8-1 .8s-.9-.3-1-.8l-1.2-5.2-4.6 2.6c-.4.2-.9.1-1.2-.2-.3-.3-.4-.8-.1-1.2l2.6-4.5-5.2-1.2c-.5-.1-.8-.5-.8-1s.3-.9.8-1l5.2-1.2-2.6-4.5c-.2-.4-.2-.9.1-1.2.3-.3.8-.4 1.2-.2l4.6 2.6 1.2-5.2c.1-.5.5-.8 1-.8z"/></svg></div>
+    <h1 class="serif">OpenChat</h1>
+    <p class="auth-sub">Dein lokaler KI-Assistent auf dem Raspberry&nbsp;Pi.</p>
+    <div class="auth-tabs">
+      <button id="tabLogin" type="button" class="active">Anmelden</button>
+      <button id="tabRegister" type="button">Registrieren</button>
+    </div>
+    <form id="authForm">
+      <input id="authUser" type="text" placeholder="Benutzername" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+      <input id="authPass" type="password" placeholder="Passwort" autocomplete="current-password">
+      <div id="authError"></div>
+      <button id="authSubmit" type="submit">Anmelden</button>
+    </form>
+  </div>
+</div>
+
+<div id="appView">
+  <div id="backdrop"></div>
+  <div id="sidebar">
+    <div class="sb-head">
+      <span class="sb-logo"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5c.5 0 .9.3 1 .8l1.2 5.2 4.6-2.6c.4-.2.9-.2 1.2.2.3.3.4.8.1 1.2l-2.6 4.5 5.2 1.2c.5.1.8.5.8 1s-.3.9-.8 1l-5.2 1.2 2.6 4.5c.2.4.2.9-.1 1.2-.3.3-.8.4-1.2.2l-4.6-2.6-1.2 5.2c-.1.5-.5.8-1 .8s-.9-.3-1-.8l-1.2-5.2-4.6 2.6c-.4.2-.9.1-1.2-.2-.3-.3-.4-.8-.1-1.2l2.6-4.5-5.2-1.2c-.5-.1-.8-.5-.8-1s.3-.9.8-1l5.2-1.2-2.6-4.5c-.2-.4-.2-.9.1-1.2.3-.3.8-.4 1.2-.2l4.6 2.6 1.2-5.2c.1-.5.5-.8 1-.8z"/></svg></span>
+      <span class="sb-title serif">OpenChat</span>
+      <button id="sidebarCollapseBtn" class="iconbtn" type="button" aria-label="Seitenleiste einklappen" title="Seitenleiste einklappen">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+      </button>
+      <button id="sbClose" class="iconbtn sb-close" type="button" title="Schließen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <button id="newChatBtn" type="button" title="Neuer Chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span class="sidebar-action-label">Neuer Chat</span></button>
+    <label id="chatSearchWrap" class="sidebar-search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <input id="chatSearch" type="search" placeholder="Chats durchsuchen …" aria-label="Chats durchsuchen">
+      <kbd>Ctrl K</kbd>
+    </label>
+    <div class="sidebar-section-heading">Werkzeuge</div>
+    <button id="artifactBtn" type="button" class="artifact-nav" title="Meine Artefakte">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="m4.5 7.8 7.5 4.4 7.5-4.4M12 12.2V21"/></svg><span class="sidebar-action-label">Meine Artefakte</span>
+    </button>
+    <button id="skillsBtn" type="button" class="artifact-nav" title="GitHub-Skill hinzufügen">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span class="sidebar-action-label">GitHub-Skill hinzufügen</span>
+    </button>
+    <button id="manageSkillsBtn" type="button" class="artifact-nav" title="Skills verwalten">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M4.2 6.2l2.1 2.1m11.4 7.4 2.1 2.1M3 12h3m12 0h3M4.2 17.8l2.1-2.1m11.4-7.4 2.1-2.1"/><circle cx="12" cy="12" r="4"/></svg><span class="sidebar-action-label">Skills verwalten</span>
+    </button>
+    <div class="sidebar-section-heading sidebar-recent-heading">Letzte Chats</div>
+    <div id="chatList"></div>
+    <div class="sb-bottom">
+      <span id="avatar"></span>
+      <button id="userName" type="button" title="Profil und Personalisierung" aria-label="Profil und Personalisierung">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 21a7 7 0 0 1 14 0"/></svg><span id="userNameLabel"></span>
+      </button>
+      <button id="logoutBtn" class="iconbtn" type="button" title="Abmelden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></button>
+    </div>
+  </div>
+  <div id="main">
+    <div id="topbar">
+      <button id="menuBtn" class="iconbtn" type="button" title="Menü"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+      <button id="modelBtn" type="button"><span id="modelBtnName">Modelle werden geprüft …</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+      <span class="spacer"></span>
+      <button id="themeBtn" class="iconbtn" type="button" title="Hell/Dunkel umschalten">
+        <span id="iconSun" style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>
+        <span id="iconMoon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></span>
+      </button>
+    </div>
+    <div id="scroll"><div class="inner">
+      <div id="emptyState">
+        <div class="empty-star"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5c.5 0 .9.3 1 .8l1.2 5.2 4.6-2.6c.4-.2.9-.2 1.2.2.3.3.4.8.1 1.2l-2.6 4.5 5.2 1.2c.5.1.8.5.8 1s-.3.9-.8 1l-5.2 1.2 2.6 4.5c.2.4.2.9-.1 1.2-.3.3-.8.4-1.2.2l-4.6-2.6-1.2 5.2c-.1.5-.5.8-1 .8s-.9-.3-1-.8l-1.2-5.2-4.6 2.6c-.4.2-.9.1-1.2-.2-.3-.3-.4-.8-.1-1.2l2.6-4.5-5.2-1.2c-.5-.1-.8-.5-.8-1s.3-.9.8-1l5.2-1.2-2.6-4.5c-.2-.4-.2-.9.1-1.2.3-.3.8-.4 1.2-.2l4.6 2.6 1.2-5.2c.1-.5.5-.8 1-.8z"/></svg></div>
+        <h2 id="greeting" class="serif"></h2>
+      </div>
+      <div id="messages"></div>
+    </div></div>
+    <div id="composerWrap">
+      <div id="composer" class="composer">
+        <div id="fileList"></div>
+        <textarea id="input" rows="1" placeholder="Nachricht an OpenChat …"></textarea>
+        <div class="composer-row">
+          <div class="composer-menu-anchor">
+            <button id="composerPlusBtn" type="button" aria-label="Anhänge und Erstellungsmodus"
+                    aria-haspopup="menu" aria-expanded="false" aria-controls="plusMenu">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <div id="plusMenu" role="menu" aria-label="Anhänge und Erstellen" hidden>
+              <div class="plus-menu-heading">Dateien</div>
+              <button id="attachBtn" class="plus-menu-item" type="button" role="menuitem"
+                      title="PNG-, JPEG- oder WebP-Bilder anhängen" aria-label="Bilder anhängen">
+                <span class="plus-menu-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l10.6-10.6a4 4 0 0 1 5.66 5.66L9.43 17.4a2 2 0 0 1-2.83-2.83l9.9-9.9"/></svg>
+                </span>
+                <span class="plus-menu-copy"><span class="plus-menu-title">Bild anhängen</span><span id="attachHint" class="plus-menu-description">PNG, JPEG oder WebP · bis 16 MB</span></span>
+              </button>
+              <a class="plus-menu-item" role="menuitem" href="/lernen">
+                <span class="plus-menu-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg>
+                </span>
+                <span class="plus-menu-copy"><span class="plus-menu-title">Dokumente in Lernen hochladen</span><span class="plus-menu-description">PDF, Office-Dateien und mehr</span></span>
+              </a>
+              <div class="plus-menu-divider" role="separator"></div>
+              <div class="plus-menu-heading">Erstellen</div>
+              <button class="plus-menu-item plus-mode" type="button" role="menuitemradio" aria-checked="false" data-creation-mode="artifact">
+                <span class="plus-menu-icon" aria-hidden="true">◇</span><span class="plus-menu-copy"><span class="plus-menu-title">Artefakt</span><span class="plus-menu-description">Ein vollständiges, direkt nutzbares Ergebnis</span></span>
+              </button>
+              <button class="plus-menu-item plus-mode" type="button" role="menuitemradio" aria-checked="false" data-creation-mode="website">
+                <span class="plus-menu-icon" aria-hidden="true">⌘</span><span class="plus-menu-copy"><span class="plus-menu-title">Webseite</span><span class="plus-menu-description">Responsive HTML als vollständiger Entwurf</span></span>
+              </button>
+              <button class="plus-menu-item plus-mode" type="button" role="menuitemradio" aria-checked="false" data-creation-mode="code_project">
+                <span class="plus-menu-icon" aria-hidden="true">&lt;/&gt;</span><span class="plus-menu-copy"><span class="plus-menu-title">Code-Projekt</span><span class="plus-menu-description">Dateien und Quellcode strukturiert ausgeben</span></span>
+              </button>
+              <button class="plus-menu-item plus-mode" type="button" role="menuitemradio" aria-checked="false" data-creation-mode="document">
+                <span class="plus-menu-icon" aria-hidden="true">▤</span><span class="plus-menu-copy"><span class="plus-menu-title">Dokument</span><span class="plus-menu-description">Strukturierter Inhalt mit Exportoption</span></span>
+              </button>
+              <button class="plus-menu-item plus-mode" type="button" role="menuitemradio" aria-checked="false" data-creation-mode="presentation">
+                <span class="plus-menu-icon" aria-hidden="true">▥</span><span class="plus-menu-copy"><span class="plus-menu-title">Präsentation</span><span class="plus-menu-description">Folieninhalte mit PowerPoint-Export</span></span>
+              </button>
+              <button class="plus-menu-item plus-mode" type="button" role="menuitemradio" aria-checked="false" data-creation-mode="spreadsheet">
+                <span class="plus-menu-icon" aria-hidden="true">▦</span><span class="plus-menu-copy"><span class="plus-menu-title">Tabelle</span><span class="plus-menu-description">Tabellarische Daten mit Excel-Export</span></span>
+              </button>
+              <button class="plus-menu-item plus-mode" type="button" role="menuitemradio" aria-checked="false" data-creation-mode="diagram">
+                <span class="plus-menu-icon" aria-hidden="true">⌁</span><span class="plus-menu-copy"><span class="plus-menu-title">Diagramm</span><span class="plus-menu-description">Mermaid-Diagramm mit Erklärung</span></span>
+              </button>
+              <div class="plus-menu-divider" role="separator"></div>
+              <div class="plus-menu-heading">Chat</div>
+              <button id="skillPickerBtn" class="plus-menu-item skill-picker-btn" type="button" aria-haspopup="dialog" aria-controls="skillModal">
+                <span class="plus-menu-icon" aria-hidden="true">✧</span><span class="plus-menu-copy"><span class="plus-menu-title">Skills für diesen Chat</span><span class="plus-menu-description">Skills auswählen und verwalten</span></span>
+              </button>
+            </div>
+          </div>
+          <div id="creationModeChip" hidden>
+            <span id="creationModeName"></span>
+            <button id="creationModeClear" type="button" aria-label="Erstellungsmodus entfernen">×</button>
+          </div>
+          <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+          <span class="spacer"></span>
+          <button id="effortBtn" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l1.7 4.6 4.6 1.7-4.6 1.7L12 15.1l-1.7-4.6-4.6-1.7 4.6-1.7z"/><path d="M18.5 14.5l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z"/></svg><span id="effortLabel">Denken · Mittel</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+          <button id="dictationBtn" type="button" title="Diktieren" aria-label="Diktieren" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>
+          </button>
+          <button id="sendBtn" type="button" title="Senden">
+            <span id="iconSend"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></span>
+            <span id="iconStop" style="display:none"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg></span>
+          </button>
+        </div>
+      </div>
+      <div id="dictationStatus" aria-live="polite"></div>
+      <div id="dictationPreview" aria-live="polite"></div>
+      <div id="liveStats"></div>
+    </div>
+    <div id="modelPanel"></div>
+    <div id="effortPanel"></div>
+  </div>
+</div>
+<div id="artifactModal" class="modal-backdrop" hidden>
+  <div class="modal-card">
+    <div class="modal-head"><h2>Meine Artefakte</h2><button id="artifactClose" class="iconbtn" type="button" aria-label="Schließen">×</button></div>
+    <div id="artifactList" class="muted">Lade gespeicherte Antworten und Quellen …</div>
+  </div>
+  <div id="skillModal" class="modal-backdrop" hidden>
+    <section class="modal-card skill-modal-card" role="dialog" aria-modal="true" aria-labelledby="skillModalTitle">
+      <div class="modal-head"><h2 id="skillModalTitle">Skills für diesen Chat</h2><button id="skillClose" class="iconbtn" type="button" aria-label="Schließen">×</button></div>
+      <p class="skill-modal-description">Aktiviere einen oder mehrere Skills. Die Auswahl wird für diesen Chat gespeichert und bei jeder Nachricht an die KI mitgegeben.</p>
+      <input id="skillSearch" class="skill-search" type="search" placeholder="Skills durchsuchen …" aria-label="Skills durchsuchen">
+      <div id="skillList" class="skill-list" role="group" aria-label="Verfügbare Skills"></div>
+      <div class="skill-modal-footer"><span id="skillCount">0 Skills aktiv</span><button id="skillDone" type="button">Fertig</button></div>
+    </section>
+  </div>
+</div>
+
+<script src="/js/chat-renderer.js"></script>
+<script src="/js/chat-app.js"></script>
+<script src="/js/openchat-ui.js"></script>
+<script>window.OpenChatUI.start("chat");</script>
+</body>
+</html>

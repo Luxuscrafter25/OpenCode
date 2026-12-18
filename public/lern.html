@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+(function () {
+  var theme = "";
+  try { theme = localStorage.getItem("pi_theme") || ""; } catch (e) {}
+  if (theme !== "dark" && theme !== "light") {
+    theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  document.documentElement.setAttribute("data-theme", theme);
+})();
+</script>
+<title>OpenChat Lernen</title>
+<link rel="stylesheet" href="/css/learn.css">
+<link rel="stylesheet" href="/css/design-system.css">
+</head>
+<body>
+<div id="errbox"></div>
+<header>
+  <button id="menuBtn" type="button" aria-label="Lernverlauf öffnen" aria-expanded="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+  </button>
+  <div class="brand">
+    <span class="brand-mark"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5c.5 0 .9.3 1 .8l1.2 5.2 4.6-2.6c.4-.2.9-.2 1.2.2.3.3.4.8.1 1.2l-2.6 4.5 5.2 1.2c.5.1.8.5.8 1s-.3.9-.8 1l-5.2 1.2 2.6 4.5c.2.4.2.9-.1 1.2-.3.3-.8.4-1.2.2l-4.6-2.6-1.2 5.2c-.1.5-.5.8-1 .8s-.9-.3-1-.8l-1.2-5.2-4.6 2.6c-.4.2-.9.1-1.2-.2-.3-.3-.4-.8-.1-1.2l2.6-4.5-5.2-1.2c-.5-.1-.8-.5-.8-1s.3-.9.8-1l5.2-1.2-2.6-4.5c-.2-.4-.2-.9.1-1.2.3-.3.8-.4 1.2-.2l4.6 2.6 1.2-5.2c.1-.5.5-.8 1-.8z"/></svg></span>
+    <div>
+    <h1 class="serif">OpenChat Lernen</h1>
+    <div class="sub">Fragen stellen, Unterlagen anhängen und gemeinsam lernen.</div>
+    </div>
+  </div>
+  <button id="learnSidebarToggle" type="button" aria-label="Seitenleiste einklappen"
+          aria-expanded="true" title="Seitenleiste einklappen">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>
+    </svg>
+  </button>
+  <div class="header-controls">
+    <button id="skillPickerBtn" class="skill-picker-btn" type="button" aria-haspopup="dialog" aria-controls="skillModal">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.7 4.6 4.6 1.7-4.6 1.7L12 15.6l-1.7-4.6L5.7 9.3l4.6-1.7L12 3Z"/><path d="m19 14 .9 2.4 2.4.9-2.4.9L19 21l-.9-2.8-2.4-.9 2.4-.9L19 14Z"/></svg>
+      <span id="skillPickerLabel">Skills · 0</span>
+    </button>
+    <button id="skillsBtn" class="header-action" type="button" title="Öffentlichen GitHub-Skill importieren">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+      <span>Skill +</span>
+    </button>
+    <button id="profileBtn" class="header-action" type="button" aria-label="Profil bearbeiten" title="Profil bearbeiten">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 21a7 7 0 0 1 14 0"/></svg>
+      <span id="profileBtnLabel">Profil</span>
+    </button>
+    <button id="artifactsBtn" class="header-action" type="button" aria-label="Meine Artefakte" title="Meine Artefakte">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4.5 7.8 7.5 4.4 7.5-4.4M12 12.2V21"/></svg>
+      <span>Artefakte</span>
+    </button>
+    <button id="themeBtn" type="button" title="Hell/Dunkel">
+      <span id="iconSun" style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>
+      <span id="iconMoon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></span>
+    </button>
+  </div>
+</header>
+
+<div id="layout">
+  <aside id="sidebar" aria-label="Gespeicherte Lernchats">
+    <div class="sidebar-top">
+      <button id="newChatBtn" type="button" aria-label="Neuer Lernchat" title="Neuer Lernchat">
+        <span class="learn-newchat-icon" aria-hidden="true">＋</span>
+        <span class="learn-newchat-label">Neuer Lernchat</span>
+      </button>
+    </div>
+    <div id="chatList"><div class="sidebar-empty">Lade Lernverläufe …</div></div>
+    <div class="sidebar-footer">
+      <span id="authText">Lernverläufe sind in deinem Konto gespeichert.</span>
+      <a id="loginLink" href="#" style="display:none">Zum Konto anmelden</a>
+      <a href="/?view=account">Konto und Einstellungen</a>
+    </div>
+  </aside>
+  <div id="sidebarBackdrop" aria-hidden="true"></div>
+<main id="main">
+  <div id="chat" role="log" aria-live="polite">
+    <div id="emptyState">
+      <div class="empty-star"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5c.5 0 .9.3 1 .8l1.2 5.2 4.6-2.6c.4-.2.9-.2 1.2.2.3.3.4.8.1 1.2l-2.6 4.5 5.2 1.2c.5.1.8.5.8 1s-.3.9-.8 1l-5.2 1.2 2.6 4.5c.2.4.2.9-.1 1.2-.3.3-.8.4-1.2.2l-4.6-2.6-1.2 5.2c-.1.5-.5.8-1 .8s-.9-.3-1-.8l-1.2-5.2-4.6 2.6c-.4.2-.9.1-1.2-.2-.3-.3-.4-.8-.1-1.2l2.6-4.5-5.2-1.2c-.5-.1-.8-.5-.8-1s.3-.9.8-1l5.2-1.2-2.6-4.5c-.2-.4-.2-.9.1-1.2.3-.3.8-.4 1.2-.2l4.6 2.6 1.2-5.2c.1-.5.5-.8 1-.8z"/></svg></div>
+      <h2 class="serif">Was möchtest du heute lernen?</h2>
+      <p>Stelle eine Frage oder hänge mit der Büroklammer Unterlagen an.</p>
+    </div>
+  </div>
+  <div id="status" role="status" aria-live="polite"></div>
+  <div id="composerWrap">
+    <div id="composer" class="composer">
+      <div id="fileList"></div>
+      <textarea id="input" rows="1" placeholder="Stelle eine Frage …"></textarea>
+      <div id="dictationPreview" aria-live="polite"></div>
+      <div class="composer-row">
+        <button id="attachBtn" type="button" title="Dateien anhängen" aria-label="Dateien anhängen">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l10.6-10.6a4 4 0 0 1 5.66 5.66L9.43 17.4a2 2 0 0 1-2.83-2.83l9.9-9.9"/></svg>
+        </button>
+        <span id="attachHint">Dateien anhängen</span>
+        <span class="spacer"></span>
+        <button id="dictationBtn" type="button" title="Diktieren" aria-label="Diktieren" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>
+        </button>
+        <button id="sendBtn" type="button" title="Senden" aria-label="Senden">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
+        </button>
+      </div>
+    </div>
+    <input type="file" id="fileInput" multiple>
+  </div>
+</main>
+</div>
+
+<div id="pptPreviewModal" hidden>
+  <section class="ppt-preview-shell" role="dialog" aria-modal="true" aria-labelledby="pptPreviewTitle">
+    <div class="ppt-preview-toolbar">
+      <div class="ppt-preview-heading">
+        <div id="pptPreviewTitle" class="ppt-preview-title">Folienvorschau</div>
+        <div id="pptPreviewCount" class="ppt-preview-count"></div>
+      </div>
+      <button id="pptPreviewPrevious" type="button" aria-label="Vorherige Folie">‹</button>
+      <button id="pptPreviewNext" type="button" aria-label="Nächste Folie">›</button>
+      <button id="pptPreviewClose" type="button" aria-label="Vorschau schließen">×</button>
+    </div>
+    <div class="ppt-preview-stage">
+      <article id="pptPreviewSlide" class="ppt-preview-slide"></article>
+    </div>
+  </section>
+</div>
+<div id="artifactModal" class="modal-backdrop" hidden>
+  <div class="modal-card">
+    <div class="modal-head"><h2>Meine Artefakte</h2><button id="artifactClose" class="header-action" type="button">Schließen</button></div>
+    <div id="artifactList" class="muted">Lade gespeicherte Antworten und Quellen …</div>
+  </div>
+</div>
+<div id="skillModal" class="modal-backdrop" hidden>
+  <section class="modal-card skill-modal-card" role="dialog" aria-modal="true" aria-labelledby="skillModalTitle">
+    <div class="modal-head"><h2 id="skillModalTitle">Skills für diesen Chat</h2><button id="skillClose" class="header-action" type="button">Schließen</button></div>
+    <p class="skill-modal-description">Aktiviere einen oder mehrere Skills. Die Auswahl wird für diesen Lernchat gespeichert und bei jeder Frage an die KI mitgegeben.</p>
+    <input id="skillSearch" class="skill-search" type="search" placeholder="Skills durchsuchen …" aria-label="Skills durchsuchen">
+    <div id="skillList" class="skill-list" role="group" aria-label="Verfügbare Skills"></div>
+    <div class="skill-modal-footer"><span id="skillCount">0 Skills aktiv</span><button id="skillDone" type="button">Fertig</button></div>
+  </section>
+</div>
+<script src="/js/learn-app.js"></script>
+<script src="/js/openchat-ui.js"></script>
+<script>window.OpenChatUI.start("learn");</script>
+</body>
+</html>

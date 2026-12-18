@@ -1,8 +1,11 @@
 import copy
 import http.client
 import json
+import os
+import tempfile
 import threading
 import unittest
+import zipfile
 from unittest import mock
 
 import server
@@ -48,6 +51,168 @@ class UnifiedAppRoutingTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertTrue(content_type.startswith("text/html"))
                 self.assertIn(marker, body)
+
+    def test_shared_design_system_stylesheet_is_served_locally(self):
+        status, content_type, body = self.request("GET", "/css/design-system.css")
+        self.assertEqual(status, 200)
+        self.assertTrue(content_type.startswith("text/css"))
+        stylesheet = body.decode("utf-8")
+        self.assertIn("--motion-normal", stylesheet)
+        self.assertIn("#plusMenu", stylesheet)
+
+    def test_page_styles_and_scripts_are_served_as_local_assets(self):
+        assets = (
+            ("/css/chat.css", "text/css"),
+            ("/css/learn.css", "text/css"),
+            ("/css/code.css", "text/css"),
+            ("/css/design-system.css", "text/css"),
+            ("/js/chat-renderer.js", "application/javascript"),
+            ("/js/chat-app.js", "application/javascript"),
+            ("/js/openchat-ui.js", "application/javascript"),
+            ("/js/learn-app.js", "application/javascript"),
+            ("/js/code-app.js", "application/javascript"),
+        )
+        for path, expected_type in assets:
+            with self.subTest(path=path):
+                status, content_type, body = self.request("GET", path)
+                self.assertEqual(status, 200)
+                self.assertTrue(content_type.startswith(expected_type))
+                self.assertGreater(len(body), 0)
+
+        page_assets = {
+            "/": (
+                b"/css/chat.css", b"/css/design-system.css",
+                b"/js/chat-renderer.js", b"/js/chat-app.js", b"/js/openchat-ui.js",
+            ),
+            "/lernen": (
+                b"/css/learn.css", b"/css/design-system.css",
+                b"/js/learn-app.js", b"/js/openchat-ui.js",
+            ),
+            "/code": (
+                b"/css/code.css", b"/css/design-system.css",
+                b"/js/code-app.js", b"/js/openchat-ui.js",
+            ),
+        }
+        for path, references in page_assets.items():
+            with self.subTest(page=path):
+                status, _, body = self.request("GET", path)
+                self.assertEqual(status, 200)
+                for reference in references:
+                    self.assertIn(reference, body)
+
+    def test_learning_sidebar_has_desktop_collapse_and_mobile_drawer_controls(self):
+        status, _, page = self.request("GET", "/lernen")
+        self.assertEqual(status, 200)
+        self.assertIn(b'id="learnSidebarToggle"', page)
+        self.assertIn(b'id="menuBtn"', page)
+        status, _, script = self.request("GET", "/js/openchat-ui.js")
+        self.assertEqual(status, 200)
+        self.assertIn(b"wireLearnSidebar();", script)
+        self.assertIn(b"openchat_learn_sidebar_collapsed", script)
+
+    def test_learn_and_code_management_actions_mount_in_the_shared_sidebar(self):
+        expected_actions = {
+            "/lernen": (b"skillPickerBtn", b"skillsBtn", b"profileBtn", b"artifactsBtn"),
+            "/code": (b"skillPickerBtn", b"skillImportBtn"),
+        }
+        for path, action_ids in expected_actions.items():
+            with self.subTest(path=path):
+                status, _, page = self.request("GET", path)
+                self.assertEqual(status, 200)
+                for action_id in action_ids:
+                    self.assertIn(b'id="' + action_id + b'"', page)
+
+        status, _, script = self.request("GET", "/js/openchat-ui.js")
+        self.assertEqual(status, 200)
+        self.assertIn(b"function mountSidebarActions(page)", script)
+        self.assertIn(b"sidebar.insertBefore(tools, insertionPoint)", script)
+        self.assertIn(b"mountSidebarActions(page)", script)
+
+    def test_legacy_frontend_asset_urls_remain_available(self):
+        aliases = (
+            "/design-system.css",
+            "/openchat-ui.js",
+            "/chat.css",
+            "/learn.css",
+            "/code.css",
+            "/chat-renderer.js",
+            "/chat-app.js",
+            "/learn-app.js",
+            "/code-app.js",
+        )
+        for path in aliases:
+            with self.subTest(path=path):
+                status, _, body = self.request("GET", path)
+                self.assertEqual(status, 200)
+                self.assertGreater(len(body), 0)
+
+    def test_frontend_package_contains_shared_local_assets_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive_path = os.path.join(directory, "frontend.zip")
+            with mock.patch.object(server, "ZIP_PATH", archive_path):
+                server.make_zip()
+            with zipfile.ZipFile(archive_path) as archive:
+                names = set(archive.namelist())
+        self.assertTrue({
+                "public/index.html", "public/lern.html", "public/code.html",
+                "public/js/openchat-ui.js", "public/css/design-system.css",
+                "public/css/chat.css", "public/css/learn.css", "public/css/code.css",
+                "public/js/chat-renderer.js", "public/js/chat-app.js",
+                "public/js/learn-app.js", "public/js/code-app.js",
+        }.issubset(names))
+        self.assertNotIn("server.py", names)
+
+    def test_creation_modes_are_allowlisted_and_have_real_prompt_instructions(self):
+        expected_modes = (
+            "artifact", "website", "code_project", "document",
+            "presentation", "spreadsheet", "diagram",
+        )
+        self.assertEqual(server.chat_creation_mode_instruction(None), "")
+        for mode in expected_modes:
+            with self.subTest(mode=mode):
+                self.assertIn(mode, server.CHAT_CREATION_MODES)
+                self.assertIn(
+                    "Creation mode:",
+                    server.chat_creation_mode_instruction(mode),
+                )
+        for invalid in ("shell", [], {"mode": "website"}):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    server.chat_creation_mode_instruction(invalid)
+
+    def test_chat_send_rejects_an_unknown_creation_mode_before_persisting(self):
+        origin = "http://127.0.0.1:%d" % self.port
+        with mock.patch.object(
+            server, "user_for_token", return_value={"id": 7, "username": "test"}
+        ), mock.patch.object(server, "_resolve_skills", return_value=[]):
+            status, _, body = self.request(
+                "POST",
+                "/api/chat/send",
+                body={
+                    "text": "Draft something",
+                    "model": "not-used",
+                    "skill_ids": [],
+                    "images": [],
+                    "creation_mode": "untrusted-prompt-injection",
+                },
+                headers={
+                    "Origin": origin,
+                    "Cookie": "pi_chat_session=test-token",
+                },
+            )
+        self.assertEqual(status, 400)
+        self.assertIn("Erstellungsmodus", body.decode("utf-8"))
+
+    def test_chat_page_wires_creation_mode_and_attachment_menu(self):
+        status, _, body = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        page = body.decode("utf-8")
+        for mode in server.CHAT_CREATION_MODES:
+            self.assertIn('data-creation-mode="%s"' % mode, page)
+        self.assertIn('aria-haspopup="menu"', page)
+        status, _, script = self.request("GET", "/js/chat-app.js")
+        self.assertEqual(status, 200)
+        self.assertIn(b"creation_mode: creationMode", script)
 
     def test_feature_api_prefixes_keep_their_own_auth_handlers(self):
         with mock.patch.object(server, "user_for_token", return_value=None):

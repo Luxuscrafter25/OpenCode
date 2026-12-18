@@ -40,14 +40,20 @@ OpenChat is a self-hostable AI web application built around NVIDIA AI models. It
 | File | Purpose |
 |---|---|
 | `server.py` | Main Python backend and service handlers |
-| `index.html` | Main chat interface |
-| `lern.html` | Learning interface |
-| `code.html` | Code assistant interface |
-| `openchat-ui.js` | Shared application navigation and UI configuration |
+| `public/index.html`, `public/lern.html`, `public/code.html` | Chat, Learning, and Code page markup |
+| `public/css/` | Shared design system and page-specific stylesheets |
+| `public/js/` | Shared navigation, chat renderer, and page application scripts |
 | `pptx_design.py` | PowerPoint export helpers |
 | `requirements.txt` | Python dependencies |
 | `ARCHITEKTUR.md` | Architecture documentation |
-| `test_unified_app.py` | Unified routing and UI configuration regression tests |
+| `test_unified_app.py`, `test_chat_renderer.py` | Unified routing and renderer regression tests |
+
+The Chat composer exposes image attachments and selectable creation intents. The
+selected intent is allowlisted by the server, stored with the user message, and
+applied only to that request; document, presentation, and spreadsheet responses
+continue to use the existing export controls. Document uploads are routed to the
+existing Learning upload workflow rather than being presented as supported Chat
+attachments.
 
 ## Requirements
 
@@ -104,7 +110,7 @@ python server.py
 | Learning | `http://localhost:8000/lernen` |
 | Code Assistant | `http://localhost:8000/code` |
 
-The server starts one listener on port `8000`; all three areas share the same origin, session cookie, and application navigation. `LERN_PORT` and `CODE_PORT` remain accepted as legacy configuration keys but are no longer used for the app areas.
+The server starts one listener on port `8000`; all three areas share the same origin, session cookie, and application navigation. The server serves styles from `/css/` and scripts from `/js/`, backed by `public/css/` and `public/js/`. Previous top-level asset URLs remain available as compatibility aliases. `LERN_PORT` and `CODE_PORT` remain accepted as legacy configuration keys but are no longer used for the app areas.
 
 ## Database
 
@@ -114,10 +120,10 @@ Database files are created locally by the application. Do not commit personal ch
 
 ## Testing
 
-Run the unified routing tests:
+Run the renderer and unified-app tests:
 
 ```bash
-python -m unittest -v test_unified_app.py
+python -m unittest -v test_chat_renderer.py test_unified_app.py
 ```
 
 Compile-check the main Python files:

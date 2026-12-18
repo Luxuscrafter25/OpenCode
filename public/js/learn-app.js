@@ -1,331 +1,3 @@
-<!DOCTYPE html>
-<html lang="de" data-theme="dark">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<script>
-(function () {
-  var theme = "";
-  try { theme = localStorage.getItem("pi_theme") || ""; } catch (e) {}
-  if (theme !== "dark" && theme !== "light") {
-    theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  }
-  document.documentElement.setAttribute("data-theme", theme);
-})();
-</script>
-<title>OpenChat Lernen</title>
-<style>
-:root{--font-body:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--bg:#FAF9F5;--bg2:#F0EEE6;--card:#FFFFFF;--border:#E5E1D8;--text:#2A2620;--muted:#8A857A;--accent:#D97757;--accent-h:#C4643F;--danger:#B3261E;--shadow:0 2px 14px rgba(60,50,30,.08)}
-[data-theme="dark"]{--bg:#000000;--bg2:#101010;--card:#111111;--border:#292929;--text:#F2F2F2;--muted:#A0A0A0;--accent:#D97757;--accent-h:#E08A6C;--danger:#E57368;--shadow:0 2px 14px rgba(0,0,0,.7)}
-*{box-sizing:border-box}
-html,body{height:100%;margin:0;padding:0}
-body{font-family:var(--font-body);background:var(--bg);color:var(--text);display:flex;flex-direction:column;overflow:hidden;font-size:15px;-webkit-tap-highlight-color:transparent}
-button{font:inherit;color:inherit}
-.serif{font-family:Georgia,"Times New Roman",serif;font-weight:400}
-.spacer{flex:1}
-#errbox{position:fixed;top:0;left:0;right:0;z-index:999;display:none}
-.erritem{background:#B3261E;color:#fff;font:12px/1.5 Menlo,Consolas,monospace;padding:8px 40px 8px 12px;white-space:pre-wrap;word-wrap:break-word;position:relative}
-.erritem button{position:absolute;top:4px;right:6px;background:none;border:0;color:#fff;font-size:16px;cursor:pointer;padding:4px 8px}
-header{padding:10px 20px;border-bottom:1px solid var(--border);background:var(--card);display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:58px}
-.header-controls{display:flex;align-items:center;gap:6px}
-.skill-picker-btn{max-width:150px;border:1px solid var(--border);border-radius:9px;background:var(--card);color:var(--muted);padding:7px 10px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.skill-picker-btn:hover,.skill-picker-btn.has-skills{border-color:var(--accent);color:var(--text)}
-.skill-modal-card{width:min(560px,100%);max-height:85vh;display:flex;flex-direction:column}
-.skill-modal-description{color:var(--muted);font-size:13px;line-height:1.5;margin:10px 0}
-.skill-search{width:100%;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);padding:10px 12px;font:inherit}
-.skill-list{display:flex;flex-direction:column;gap:7px;max-height:min(56vh,480px);min-height:90px;overflow-y:auto;overscroll-behavior:contain;padding:2px 4px 2px 0}
-.skill-option{display:flex;align-items:flex-start;gap:11px;padding:11px 12px;border:1px solid var(--border);border-radius:11px;cursor:pointer}
-.skill-option:hover{background:var(--bg2)}
-.skill-option input{margin:3px 0 0;accent-color:var(--accent);flex:0 0 auto}
-.skill-option-copy{min-width:0}
-.skill-option-name{display:block;font-size:13px;font-weight:600}
-.skill-option-description{display:block;margin-top:3px;color:var(--muted);font-size:12px;line-height:1.4}
-.skill-modal-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;color:var(--muted);font-size:12px}
-.skill-modal-footer button{border:0;border-radius:9px;background:var(--accent);color:#fff;padding:8px 14px;cursor:pointer}
-.header-action{border:1px solid var(--border);border-radius:9px;background:var(--bg2);color:var(--muted);padding:7px 10px;font-size:12px;cursor:pointer}
-.header-action:hover{border-color:var(--accent);color:var(--text)}
-.modal-backdrop[hidden]{display:none}
-.modal-backdrop{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.68)}
-.modal-card{width:min(560px,100%);max-height:85vh;overflow:auto;padding:18px;border:1px solid var(--border);border-radius:16px;background:var(--card);box-shadow:var(--shadow)}
-.modal-head{display:flex;align-items:center;gap:12px}
-.modal-head h2{flex:1;margin:0;font-size:18px}
-.artifact-row{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)}
-.artifact-row a{flex:1;min-width:0;color:var(--text);text-decoration:none}
-.artifact-row a:hover{color:var(--accent)}
-.artifact-sub{display:block;color:var(--muted);font-size:12px;margin-top:3px}
-.artifact-delete{border:0;background:none;color:var(--muted);cursor:pointer;padding:6px}
-.brand{display:flex;align-items:center;min-width:0}
-.brand-mark{color:var(--accent);line-height:0;margin-right:9px}
-.brand-mark svg{width:22px;height:22px}
-header h1{margin:0;font-size:20px}
-header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
-#themeBtn{background:none;border:0;cursor:pointer;padding:8px;border-radius:9px;color:var(--muted);line-height:0}
-#themeBtn:hover{background:var(--bg2);color:var(--text)}
-#themeBtn svg{width:20px;height:20px}
-#menuBtn{display:none;background:none;border:0;border-radius:9px;color:var(--muted);cursor:pointer;padding:8px;line-height:0}
-#menuBtn:hover{background:var(--bg2);color:var(--text)}
-#menuBtn svg{width:20px;height:20px}
-#layout{flex:1;min-height:0;display:flex;width:100%}
-#sidebar{width:264px;flex-shrink:0;display:flex;flex-direction:column;min-height:0;padding:12px;border-right:1px solid var(--border);background:var(--card)}
-.sidebar-top{display:flex;gap:8px;margin-bottom:12px}
-#newChatBtn{width:100%;border:1px solid var(--border);border-radius:11px;background:var(--bg2);padding:10px 12px;text-align:left;cursor:pointer}
-#newChatBtn:hover{border-color:var(--accent)}
-#chatList{min-height:0;flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
-.learn-chat-item{display:flex;align-items:center;gap:4px;min-width:0;border-radius:9px}
-.learn-chat-item.active{background:var(--bg2)}
-.learn-chat-open{min-width:0;flex:1;border:0;background:transparent;color:var(--text);padding:9px 10px;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
-.learn-chat-delete{flex-shrink:0;border:0;background:transparent;color:var(--muted);cursor:pointer;border-radius:7px;padding:6px 8px;opacity:.5}
-.learn-chat-item:hover .learn-chat-delete,.learn-chat-item.active .learn-chat-delete{opacity:1}
-.learn-chat-delete:hover{color:var(--danger);background:var(--border)}
-.sidebar-empty{padding:9px 10px;color:var(--muted);font-size:12px}
-.sidebar-footer{border-top:1px solid var(--border);padding:11px 4px 2px;color:var(--muted);font-size:12px}
-.sidebar-footer a{color:var(--accent)}
-#sidebarBackdrop{display:none}
-#main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;width:100%;max-width:800px;margin:0 auto;padding:8px 18px 10px}
-#chat{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding:10px 0;-webkit-overflow-scrolling:touch}
-#emptyState{text-align:center;margin:auto;padding:18px 12px 34px;color:var(--muted)}
-.empty-star{color:var(--accent);margin-bottom:12px}
-.empty-star svg{width:42px;height:42px}
-#emptyState h2{color:var(--text);font-size:26px;margin:0 0 8px}
-#emptyState p{font-size:14px;margin:0}
-.msg{max-width:88%;padding:11px 15px;border-radius:17px;line-height:1.6;word-wrap:break-word;overflow-wrap:anywhere}
-.msg.user{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:5px;white-space:pre-wrap}
-.msg.assistant{align-self:flex-start;background:var(--card);border:1px solid var(--border);border-bottom-left-radius:5px}
-.msg.assistant pre{background:var(--bg2);padding:10px;border-radius:8px;overflow-x:auto;font-size:13px}
-.msg.assistant code{background:var(--bg2);padding:2px 5px;border-radius:4px;font-size:.9em}
-.msg.assistant table{border-collapse:collapse;margin:8px 0;width:100%}
-.msg.assistant th,.msg.assistant td{border:1px solid var(--border);padding:6px 10px;text-align:left;font-size:13px}
-.msg.assistant th{background:var(--bg2);font-weight:600}
-.reasoning{border-left:3px solid var(--border);margin:4px 0 8px;padding:2px 0 2px 12px;color:var(--muted);font-size:13px}
-.reasoning-head{cursor:pointer;font-size:13px;color:var(--muted);display:flex;align-items:center;padding:4px 0}
-.reasoning-head:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
-.reasoning-body{white-space:pre-wrap;max-height:200px;overflow-y:auto;margin-top:4px}
-.web-sources{margin:10px 0 2px;color:var(--text);font-size:12px}
-.web-sources summary{width:max-content;max-width:100%;padding:6px 10px;border:1px solid var(--border);border-radius:999px;background:var(--bg2);color:var(--muted);cursor:pointer;list-style:none}
-.web-sources summary::-webkit-details-marker{display:none}
-.web-source-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;margin-left:5px;padding:0 5px;border-radius:10px;background:var(--border);color:var(--text);font-size:10px}
-.web-source-list{display:grid;gap:5px;margin-top:7px}
-.web-source-row{display:flex;align-items:stretch;gap:5px}
-.web-source-row .web-source{flex:1;min-width:0}
-.web-source-save{border:1px solid var(--border);border-radius:9px;background:var(--bg2);color:var(--muted);padding:6px 9px;font-size:11px;cursor:pointer}
-.web-source-save:hover{border-color:var(--accent);color:var(--text)}
-.web-source-save:disabled{opacity:.5;cursor:default}
-.web-source{display:block;padding:8px 10px;border:1px solid var(--border);border-radius:9px;background:var(--bg2);color:var(--text);text-decoration:none}
-.web-source:hover{border-color:var(--accent)}
-.web-source-title{display:block;font-weight:600;line-height:1.35}
-.web-source-domain{display:block;margin-top:2px;color:var(--muted);font-size:11px}
-.web-source-error{color:var(--danger);padding:4px 2px}
-.learning-feedback{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.learning-feedback button{border:1px solid var(--border);border-radius:8px;background:var(--bg2);color:var(--muted);padding:5px 9px;font-size:12px;cursor:pointer}
-.learning-feedback button:hover,.learning-feedback button.selected{border-color:var(--accent);color:var(--accent)}
-#status{display:flex;align-items:center;justify-content:center;gap:8px;min-height:20px;color:var(--muted);font-size:12.5px;text-align:center}
-#status:empty{display:none}
-#status.loading:before{content:"";width:13px;height:13px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite}
-#status.error{color:var(--danger)}
-
-.ppt-card{max-width:560px;margin:14px 0;padding:12px;background:var(--bg2);border:1px solid var(--border);border-radius:16px}
-.ppt-head{display:flex;align-items:center;gap:12px}
-.ppt-icon{width:46px;height:54px;display:flex;align-items:flex-end;justify-content:center;flex-shrink:0;padding-bottom:9px;border-radius:9px;background:#d95732;color:#fff;font:800 12px/1 var(--font-body);letter-spacing:.3px;box-shadow:0 2px 6px rgba(0,0,0,.14);position:relative}
-.ppt-icon.ppt-file{background:#d95732}
-.ppt-icon.word-file{background:#316ac5}
-.ppt-icon:before{content:"";position:absolute;left:8px;top:15px;width:20px;height:2px;background:rgba(255,255,255,.62);box-shadow:0 6px rgba(255,255,255,.62),0 12px rgba(255,255,255,.62)}
-.ppt-icon:after{content:"";position:absolute;right:0;top:0;width:14px;height:14px;background:#f4a28a;border-radius:0 9px 0 7px}
-.pdf-file{width:46px;height:54px;flex-shrink:0;border-radius:9px;position:relative;display:flex;align-items:flex-end;justify-content:center;padding-bottom:9px;color:#fff;font:800 12px/1 var(--font-body);letter-spacing:.3px;box-shadow:0 2px 6px rgba(0,0,0,.14);background:#c94444}
-.ppt-icon.pdf-file:after{background:#ef9c9c}
-.ppt-icon.word-file:after{background:#91b2e5}
-.ppt-meta{min-width:0;flex:1}
-.ppt-title{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ppt-state{font-size:12px;color:var(--muted);margin-top:4px}
-.ppt-track{height:3px;margin:11px 0 10px;background:var(--border);border-radius:4px;overflow:hidden}
-.ppt-fill{height:100%;width:0;background:#a9c29a;transition:width .25s ease}
-.ppt-card[data-step="0"] .ppt-fill{width:18%}
-.ppt-card[data-step="1"] .ppt-fill{width:48%}
-.ppt-card[data-step="2"] .ppt-fill{width:78%}
-.ppt-card[data-step="done"] .ppt-fill{width:100%}
-.ppt-steps{margin-left:7px;padding-left:13px;border-left:1px solid var(--border);display:grid;gap:6px}
-.ppt-step{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px}
-.ppt-mark{width:13px;height:13px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
-.ppt-step.active{color:var(--text);font-weight:600}
-.ppt-step.done{color:var(--muted)}
-.ppt-step.done .ppt-mark:before{content:"✓";color:#a9c29a}
-.ppt-step.active .ppt-mark:before{content:"";width:10px;height:10px;border:1.5px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite}
-.ppt-card.error{border-color:var(--danger)}
-.ppt-card.error .ppt-state,.ppt-card.error .ppt-step.active{color:var(--danger)}
-.ppt-download{display:inline-flex;align-items:center;gap:7px;margin:11px 0 0 60px;padding:8px 12px;border:0;border-radius:9px;background:var(--accent);color:#fff;text-decoration:none;font-size:12.5px;cursor:pointer}
-.ppt-download:hover{background:var(--accent-h)}
-.ppt-download.ppt-preview-button{background:var(--bg2);color:var(--text);border:1px solid var(--border);margin-right:7px}
-.ppt-download.ppt-preview-button:hover{background:var(--bg2);border-color:var(--accent)}
-#pptPreviewModal[hidden]{display:none}
-#pptPreviewModal:not([hidden]){display:flex}
-#pptPreviewModal{position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;padding:18px;background:rgba(5,10,20,.78)}
-.ppt-preview-shell{width:min(1100px,100%);max-height:100%;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--border);border-radius:16px;background:var(--card);box-shadow:0 20px 70px rgba(0,0,0,.35)}
-.ppt-preview-toolbar{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border)}
-.ppt-preview-heading{min-width:0;flex:1}
-.ppt-preview-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:650}
-.ppt-preview-count{margin-top:3px;color:var(--muted);font-size:12px}
-.ppt-preview-toolbar button{min-width:38px;height:36px;border:1px solid var(--border);border-radius:9px;background:var(--bg2);color:var(--text);font:inherit;cursor:pointer}
-.ppt-preview-toolbar button:hover:not(:disabled){border-color:var(--accent)}
-.ppt-preview-toolbar button:disabled{opacity:.45;cursor:default}
-.ppt-preview-stage{overflow:auto;padding:clamp(12px,3vw,30px);background:var(--bg)}
-.ppt-preview-slide{width:min(100%,1000px);aspect-ratio:16/9;min-height:260px;margin:0 auto;display:flex;flex-direction:column;overflow:auto;padding:clamp(18px,4vw,48px);border:1px solid var(--border);border-radius:10px;background:var(--card);box-shadow:0 8px 24px rgba(0,0,0,.16)}
-.ppt-preview-kicker{color:var(--accent);font-size:clamp(9px,1vw,12px);font-weight:700;letter-spacing:.12em;text-transform:uppercase}
-.ppt-preview-slide h2{margin:clamp(10px,2vw,20px) 0;color:var(--text);font:700 clamp(20px,3.2vw,38px)/1.15 var(--font-body)}
-.ppt-preview-rule{width:54px;height:4px;flex-shrink:0;border-radius:4px;background:var(--accent)}
-.ppt-preview-content{overflow:auto;margin-top:clamp(12px,2vw,22px);color:var(--text);font-size:clamp(12px,1.55vw,18px);line-height:1.55}
-.ppt-preview-content p{margin:0 0 .65em}
-.ppt-preview-content h1,.ppt-preview-content h2,.ppt-preview-content h3{margin:.5em 0 .35em;color:var(--text);font-size:1.15em}
-.ppt-preview-content table{width:100%;border-collapse:collapse}
-.ppt-preview-content th,.ppt-preview-content td{padding:5px 8px;border:1px solid var(--border);text-align:left}
-.ppt-preview-footer{margin-top:auto;padding-top:10px;color:var(--muted);font-size:11px;text-align:right}
-@media(max-width:600px){#pptPreviewModal{padding:8px}.ppt-preview-toolbar{gap:6px;padding:10px}.ppt-preview-slide{min-height:220px;padding:16px}.ppt-preview-toolbar button{min-width:34px}}
-#composerWrap{padding:8px 0 max(4px,env(safe-area-inset-bottom))}
-.composer{background:var(--card);border:1px solid var(--border);border-radius:22px;box-shadow:var(--shadow);padding:12px 14px 9px;transition:border-color .15s,background .15s}
-.composer.dragover{border-color:var(--accent);background:var(--bg2)}
-#input{display:block;width:100%;border:0;outline:0;resize:none;background:transparent;color:var(--text);font:inherit;font-size:16px;line-height:1.5;max-height:180px;min-height:28px;padding:0;margin:0}
-#input::placeholder{color:var(--muted)}
-.composer-row{display:flex;align-items:center;gap:8px;margin-top:8px}
-#attachBtn{width:36px;height:36px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;flex-shrink:0}
-#attachBtn:hover{background:var(--bg2);color:var(--text)}
-#attachBtn:disabled{opacity:.5;cursor:default}
-#attachBtn svg{width:18px;height:18px}
-#dictationBtn{width:36px;height:36px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;flex-shrink:0}
-#dictationBtn:hover{background:var(--bg2);color:var(--text)}
-#dictationBtn:disabled{opacity:.5;cursor:default}
-#dictationBtn svg{width:18px;height:18px}
-#dictationBtn.recording{border-color:var(--danger);color:var(--danger)}
-#dictationBtn.recording svg{animation:dictation-pulse 1.2s ease-in-out infinite}
-@keyframes dictation-pulse{50%{opacity:.35}}
-#dictationPreview{margin-top:7px;color:var(--muted);font-size:12px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
-#dictationPreview:empty{display:none}
-#attachHint{color:var(--muted);font-size:12px}
-#sendBtn{width:40px;height:40px;border-radius:50%;background:var(--accent);color:#fff;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-#sendBtn:hover{background:var(--accent-h)}
-#sendBtn:disabled{opacity:.5;cursor:default}
-#sendBtn svg{width:20px;height:20px}
-#fileInput{display:none}
-#fileList{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
-#fileList:empty{display:none}
-.file-chip{max-width:100%;background:var(--bg2);border:1px solid var(--border);padding:4px 8px 4px 10px;border-radius:9px;font-size:12px;display:inline-flex;align-items:center;gap:7px}
-.file-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.file-chip button{width:20px;height:20px;display:flex;align-items:center;justify-content:center;background:none;border:0;border-radius:50%;color:var(--muted);cursor:pointer;font-size:16px;padding:0;flex-shrink:0}
-.file-chip button:hover{background:var(--border);color:var(--danger)}
-@media (max-width:600px){
-  header{padding:9px 13px}
-  header .sub{font-size:11.5px}
-  #menuBtn{display:block}
-  #sidebar{position:fixed;z-index:31;left:0;top:58px;bottom:0;width:min(84vw,300px);transform:translateX(-105%);transition:transform .2s ease;box-shadow:var(--shadow)}
-  #layout.sidebar-open #sidebar{transform:translateX(0)}
-  #sidebarBackdrop{display:none;position:fixed;z-index:30;inset:58px 0 0;background:rgba(0,0,0,.45)}
-  #layout.sidebar-open #sidebarBackdrop{display:block}
-  #main{padding:6px 10px 6px}
-  #emptyState h2{font-size:22px}
-  .msg{max-width:94%}
-  .composer{padding:10px 11px 8px;border-radius:18px}
-  #composerWrap{padding-top:6px}
-}
-</style>
-</head>
-<body>
-<div id="errbox"></div>
-<header>
-  <button id="menuBtn" type="button" aria-label="Lernverlauf öffnen" aria-expanded="false">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-  </button>
-  <div class="brand">
-    <span class="brand-mark"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5c.5 0 .9.3 1 .8l1.2 5.2 4.6-2.6c.4-.2.9-.2 1.2.2.3.3.4.8.1 1.2l-2.6 4.5 5.2 1.2c.5.1.8.5.8 1s-.3.9-.8 1l-5.2 1.2 2.6 4.5c.2.4.2.9-.1 1.2-.3.3-.8.4-1.2.2l-4.6-2.6-1.2 5.2c-.1.5-.5.8-1 .8s-.9-.3-1-.8l-1.2-5.2-4.6 2.6c-.4.2-.9.1-1.2-.2-.3-.3-.4-.8-.1-1.2l2.6-4.5-5.2-1.2c-.5-.1-.8-.5-.8-1s.3-.9.8-1l5.2-1.2-2.6-4.5c-.2-.4-.2-.9.1-1.2.3-.3.8-.4 1.2-.2l4.6 2.6 1.2-5.2c.1-.5.5-.8 1-.8z"/></svg></span>
-    <div>
-    <h1 class="serif">OpenChat Lernen</h1>
-    <div class="sub">Fragen stellen, Unterlagen anhängen und gemeinsam lernen.</div>
-    </div>
-  </div>
-  <div class="header-controls">
-    <button id="skillPickerBtn" class="skill-picker-btn" type="button" aria-haspopup="dialog" aria-controls="skillModal">Skills · 0</button>
-    <button id="skillsBtn" class="header-action" type="button" title="Öffentlichen GitHub-Skill importieren">Skill +</button>
-    <button id="profileBtn" class="header-action" type="button">Profil</button>
-    <button id="artifactsBtn" class="header-action" type="button">Artefakte</button>
-    <button id="themeBtn" type="button" title="Hell/Dunkel">
-      <span id="iconSun" style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>
-      <span id="iconMoon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></span>
-    </button>
-  </div>
-</header>
-
-<div id="layout">
-  <aside id="sidebar" aria-label="Gespeicherte Lernchats">
-    <div class="sidebar-top"><button id="newChatBtn" type="button">＋ Neuer Lernchat</button></div>
-    <div id="chatList"><div class="sidebar-empty">Lade Lernverläufe …</div></div>
-    <div class="sidebar-footer">
-      <span id="authText">Lernverläufe sind in deinem Konto gespeichert.</span>
-      <a id="loginLink" href="#" style="display:none">Zum Konto anmelden</a>
-      <a href="/?view=account">Konto und Einstellungen</a>
-    </div>
-  </aside>
-  <div id="sidebarBackdrop" aria-hidden="true"></div>
-<main id="main">
-  <div id="chat" role="log" aria-live="polite">
-    <div id="emptyState">
-      <div class="empty-star"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5c.5 0 .9.3 1 .8l1.2 5.2 4.6-2.6c.4-.2.9-.2 1.2.2.3.3.4.8.1 1.2l-2.6 4.5 5.2 1.2c.5.1.8.5.8 1s-.3.9-.8 1l-5.2 1.2 2.6 4.5c.2.4.2.9-.1 1.2-.3.3-.8.4-1.2.2l-4.6-2.6-1.2 5.2c-.1.5-.5.8-1 .8s-.9-.3-1-.8l-1.2-5.2-4.6 2.6c-.4.2-.9.1-1.2-.2-.3-.3-.4-.8-.1-1.2l2.6-4.5-5.2-1.2c-.5-.1-.8-.5-.8-1s.3-.9.8-1l5.2-1.2-2.6-4.5c-.2-.4-.2-.9.1-1.2.3-.3.8-.4 1.2-.2l4.6 2.6 1.2-5.2c.1-.5.5-.8 1-.8z"/></svg></div>
-      <h2 class="serif">Was möchtest du heute lernen?</h2>
-      <p>Stelle eine Frage oder hänge mit der Büroklammer Unterlagen an.</p>
-    </div>
-  </div>
-  <div id="status" role="status" aria-live="polite"></div>
-  <div id="composerWrap">
-    <div id="composer" class="composer">
-      <div id="fileList"></div>
-      <textarea id="input" rows="1" placeholder="Stelle eine Frage …"></textarea>
-      <div id="dictationPreview" aria-live="polite"></div>
-      <div class="composer-row">
-        <button id="attachBtn" type="button" title="Dateien anhängen" aria-label="Dateien anhängen">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l10.6-10.6a4 4 0 0 1 5.66 5.66L9.43 17.4a2 2 0 0 1-2.83-2.83l9.9-9.9"/></svg>
-        </button>
-        <span id="attachHint">Dateien anhängen</span>
-        <span class="spacer"></span>
-        <button id="dictationBtn" type="button" title="Diktieren" aria-label="Diktieren" aria-pressed="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>
-        </button>
-        <button id="sendBtn" type="button" title="Senden" aria-label="Senden">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
-        </button>
-      </div>
-    </div>
-    <input type="file" id="fileInput" multiple>
-  </div>
-</main>
-</div>
-
-<div id="pptPreviewModal" hidden>
-  <section class="ppt-preview-shell" role="dialog" aria-modal="true" aria-labelledby="pptPreviewTitle">
-    <div class="ppt-preview-toolbar">
-      <div class="ppt-preview-heading">
-        <div id="pptPreviewTitle" class="ppt-preview-title">Folienvorschau</div>
-        <div id="pptPreviewCount" class="ppt-preview-count"></div>
-      </div>
-      <button id="pptPreviewPrevious" type="button" aria-label="Vorherige Folie">‹</button>
-      <button id="pptPreviewNext" type="button" aria-label="Nächste Folie">›</button>
-      <button id="pptPreviewClose" type="button" aria-label="Vorschau schließen">×</button>
-    </div>
-    <div class="ppt-preview-stage">
-      <article id="pptPreviewSlide" class="ppt-preview-slide"></article>
-    </div>
-  </section>
-</div>
-<div id="artifactModal" class="modal-backdrop" hidden>
-  <div class="modal-card">
-    <div class="modal-head"><h2>Meine Artefakte</h2><button id="artifactClose" class="header-action" type="button">Schließen</button></div>
-    <div id="artifactList" class="muted">Lade gespeicherte Antworten und Quellen …</div>
-  </div>
-</div>
-<div id="skillModal" class="modal-backdrop" hidden>
-  <section class="modal-card skill-modal-card" role="dialog" aria-modal="true" aria-labelledby="skillModalTitle">
-    <div class="modal-head"><h2 id="skillModalTitle">Skills für diesen Chat</h2><button id="skillClose" class="header-action" type="button">Schließen</button></div>
-    <p class="skill-modal-description">Aktiviere einen oder mehrere Skills. Die Auswahl wird für diesen Lernchat gespeichert und bei jeder Frage an die KI mitgegeben.</p>
-    <input id="skillSearch" class="skill-search" type="search" placeholder="Skills durchsuchen …" aria-label="Skills durchsuchen">
-    <div id="skillList" class="skill-list" role="group" aria-label="Verfügbare Skills"></div>
-    <div class="skill-modal-footer"><span id="skillCount">0 Skills aktiv</span><button id="skillDone" type="button">Fertig</button></div>
-  </section>
-</div>
-<script>
 (function () {
   "use strict";
   window.onerror = function (msg, src, line) {
@@ -398,7 +70,7 @@ header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
       if (error || !data || !data.profile) return;
       profile = data.profile;
       $("authText").textContent = (profile.display_name || me.username) + " · Lernverläufe und Profil";
-      $("profileBtn").textContent = profile.display_name || me.username;
+      $("profileBtnLabel").textContent = profile.display_name || me.username;
     });
   }
   function editProfile() {
@@ -419,7 +91,7 @@ header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
         if (saveError) { setStatus(saveError, "error"); return; }
         profile = saved.profile;
         $("authText").textContent = (profile.display_name || me.username) + " · Lernverläufe und Profil";
-        $("profileBtn").textContent = profile.display_name || me.username;
+        $("profileBtnLabel").textContent = profile.display_name || me.username;
         window.alert(profile.personalization_enabled
           ? "Personalisierung ist aktiviert. Du kannst sie jederzeit hier ausschalten."
           : "Personalisierung ist deaktiviert; gespeichertes Feedback wurde gelöscht.");
@@ -441,8 +113,9 @@ header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
   }
   function updateSkillPickerButton() {
     var button = $("skillPickerBtn");
-    button.textContent = "Skills · " + selectedSkillIds.length;
-    button.className = "skill-picker-btn" + (selectedSkillIds.length ? " has-skills" : "");
+    $("skillPickerLabel").textContent = "Skills · " + selectedSkillIds.length;
+    button.setAttribute("aria-label", "Skills für diesen Chat: " + selectedSkillIds.length);
+    button.classList.toggle("has-skills", selectedSkillIds.length > 0);
     $("skillCount").textContent = selectedSkillIds.length
       + (selectedSkillIds.length === 1 ? " Skill aktiv" : " Skills aktiv");
   }
@@ -631,9 +304,13 @@ header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
     for (var i = 0; i < chats.length; i++) {
       (function (chat) {
         var row = el("div", "learn-chat-item" + (Number(currentChatId) === Number(chat.id) ? " active" : ""));
-        var open = el("button", "learn-chat-open", chat.title || "Neuer Lernchat");
+        var title = chat.title || "Neuer Lernchat";
+        var open = el("button", "learn-chat-open");
         open.type = "button";
-        open.title = chat.title || "Neuer Lernchat";
+        open.title = title;
+        open.setAttribute("aria-label", title);
+        open.appendChild(el("span", "learn-chat-icon", title.charAt(0).toUpperCase()));
+        open.appendChild(el("span", "learn-chat-label", title));
         open.onclick = function () { openLearnChat(chat.id); };
         var remove = el("button", "learn-chat-delete", "×");
         remove.type = "button";
@@ -1808,8 +1485,3 @@ header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
     this.style.height = Math.min(this.scrollHeight, 150) + "px";
   });
 })();
-</script>
-<script src="/openchat-ui.js"></script>
-<script>window.OpenChatUI.start("learn");</script>
-</body>
-</html>
