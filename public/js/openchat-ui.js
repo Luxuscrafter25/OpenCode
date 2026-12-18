@@ -89,12 +89,14 @@
       ".openchat-nav-item svg{width:18px;height:18px;flex:0 0 18px;display:block;overflow:visible}" +
       ".openchat-nav-label{position:static;width:auto;height:auto;padding:0;margin:0;overflow:visible;clip:auto;color:inherit;font-size:13px;line-height:1;white-space:nowrap;border:0}" +
       ".openchat-nav-fallback{font-weight:700;font-size:16px}" +
+      "#openchat-mobile-brand,#areaTitle{display:none}" +
       "body.openchat-ui-enabled.openchat-no-motion #openchat-floating-nav,body.openchat-ui-enabled.openchat-no-motion .openchat-nav-item{transition:none!important}" +
-      "@media(max-width:900px){#topbar,header{flex-wrap:wrap}#openchat-floating-nav{order:100;width:max-content;margin:2px auto 0}#topbar{row-gap:5px}header{row-gap:8px}header #openchat-floating-nav{order:1}header .header-controls{order:2}.openchat-nav-item{width:auto;min-width:64px;min-height:44px;padding:8px 10px}.openchat-nav-label{font-size:12px}}" +
-      "@media(max-width:600px){header .sub{display:none}header .brand{flex:1 1 auto;min-width:0}}" +
-      "@media(max-width:360px){#openchat-floating-nav{gap:1px;padding:2px}.openchat-nav-item{min-width:62px;min-height:44px;padding:7px 8px;font-size:12px}.openchat-nav-label{font-size:12px}}" +
+      "@media(max-width:900px){#topbar,header{flex-wrap:nowrap;min-width:0}#topbar{gap:4px;row-gap:0;min-height:54px;padding:6px 8px}header{gap:5px;row-gap:0;justify-content:flex-start;min-height:54px;padding:6px 9px}#openchat-floating-nav{order:0;flex:0 0 auto;gap:0;width:auto;min-height:44px;margin:0 0 0 auto;padding:0;border:0;border-radius:0;background:transparent!important;box-shadow:none!important;backdrop-filter:none;-webkit-backdrop-filter:none;isolation:auto;overflow:visible}#openchat-floating-nav:before{display:none}.openchat-nav-item{width:44px;min-width:44px;height:44px;min-height:44px;gap:0;padding:0;border-radius:8px;background:transparent!important;color:var(--muted,#98968f);box-shadow:none!important;transition:none!important}.openchat-nav-item:hover{background:rgba(255,255,255,.05)!important;color:var(--text,#f2f0ed)}.openchat-nav-item[aria-current=page]{background:transparent!important;color:var(--nav-accent,var(--accent,#d97757));box-shadow:none!important}.openchat-nav-item[aria-current=page]:after{content:'';position:absolute;right:13px;bottom:2px;left:13px;height:2px;border-radius:2px;background:currentColor}.openchat-nav-label{display:none}#openchat-mobile-brand{display:inline-flex;flex:1 1 auto;align-items:center;gap:7px;min-width:0;overflow:hidden;color:var(--text,#f2f0ed);font-size:14px;font-weight:600;letter-spacing:-.01em;text-decoration:none;white-space:nowrap}#openchat-mobile-brand .openchat-mobile-logo{color:var(--accent,#d97757);font-size:20px;line-height:1}#openchat-mobile-brand .openchat-mobile-area{color:var(--muted,#98968f);font-size:12px;font-weight:500}#menuBtn,#sidebarToggle{display:flex;flex:0 0 40px;align-items:center;justify-content:center;width:40px;height:40px;min-height:40px;padding:8px;border-radius:9px}#topbar .spacer{display:none}header .brand{flex:1 1 auto;min-width:0}header .brand-mark{flex:0 0 auto;margin-right:0}header .brand-mark svg{width:19px;height:19px}header h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}header .sub{display:none}header #learnSidebarToggle,header .header-controls:empty{display:none}#logo{display:flex;flex:0 0 18px;align-items:center;justify-content:center;margin:0}#logo svg{width:17px;height:17px}#areaTitle{display:block;flex:0 0 auto;max-width:52px;overflow:hidden;color:var(--muted,#98968f);font-size:12px;text-overflow:ellipsis;white-space:nowrap}#chatTitle{display:none}#status{display:block;flex:0 1 54px;max-width:54px;min-width:0;margin-left:auto;font-size:10px}}" +
+      "@media(max-width:900px){body.openchat-ui-enabled .openchat-sidebar-tools .openchat-sidebar-action{min-height:44px}}" +
+      "@media(max-width:380px){#topbar{gap:2px;padding-right:5px;padding-left:5px}header{gap:3px;padding-right:6px;padding-left:6px}#openchat-floating-nav .openchat-nav-item{width:42px;min-width:42px}#openchat-mobile-brand{gap:5px;font-size:13px}#openchat-mobile-brand .openchat-mobile-logo{font-size:18px}#areaTitle{max-width:40px}#status{flex-basis:42px;max-width:42px}}" +
+      "@media(max-width:380px){#openchat-floating-nav .openchat-nav-item{width:44px;min-width:44px}}" +
       ".openchat-nav-preview{position:relative!important;width:100%!important;max-width:390px;margin:0 auto;display:flex!important}" +
-      "@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){#openchat-floating-nav{background:var(--nav-fallback,rgba(22,22,25,.98))!important;box-shadow:0 8px 26px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.12)}}" +
+      "@media(min-width:901px){@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){#openchat-floating-nav{background:var(--nav-fallback,rgba(22,22,25,.98))!important;box-shadow:0 8px 26px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.12)}}}" +
       "@media(prefers-reduced-motion:reduce){#openchat-floating-nav,.openchat-nav-item{scroll-behavior:auto!important;transition:none!important;animation:none!important}}" +
       ".openchat-settings-backdrop{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.58)}" +
       ".openchat-settings-card{width:min(420px,100%);padding:20px;border:1px solid var(--border,#333);border-radius:18px;background:var(--card,#151515);color:var(--text,#f3f3f3);box-shadow:0 18px 60px rgba(0,0,0,.4)}" +
@@ -716,26 +718,33 @@
     if (!sidebar) {
       return;
     }
-    var actionIds = page === "learn"
-      ? ["skillPickerBtn", "skillsBtn", "profileBtn", "artifactsBtn"]
-      : page === "code" ? ["skillPickerBtn", "skillImportBtn"] : [];
+    var actionIds = page === "chat"
+      ? ["themeBtn"]
+      : page === "learn"
+        ? ["skillPickerBtn", "skillsBtn", "profileBtn", "artifactsBtn", "themeBtn"]
+        : page === "code" ? ["skillPickerBtn", "skillImportBtn"] : [];
     if (!actionIds.length) {
       return;
     }
-    var insertionPoint = page === "learn"
-      ? document.getElementById("chatList")
-      : sidebar.querySelector(".side-section");
+    var insertionPoint = page === "chat"
+      ? sidebar.querySelector(".sidebar-recent-heading")
+      : page === "learn"
+        ? document.getElementById("chatList")
+        : sidebar.querySelector(".side-section");
     if (!insertionPoint) {
       return;
     }
     var tools = make("div", "openchat-sidebar-tools");
-    tools.appendChild(make("div", "sidebar-section-heading", "Werkzeuge"));
+    if (page !== "chat") {
+      tools.appendChild(make("div", "sidebar-section-heading", "Werkzeuge"));
+    }
     var labels = {
       skillPickerBtn: "Skills für diesen Chat",
       skillsBtn: "GitHub-Skill importieren",
       profileBtn: "Profil bearbeiten",
       artifactsBtn: "Meine Artefakte",
-      skillImportBtn: "GitHub-Skill importieren"
+      skillImportBtn: "GitHub-Skill importieren",
+      themeBtn: "Darstellung wechseln"
     };
     for (var i = 0; i < actionIds.length; i += 1) {
       var action = document.getElementById(actionIds[i]);
@@ -754,11 +763,72 @@
     }
     sidebar.insertBefore(tools, insertionPoint);
     if (page === "learn") {
+      var headerControls = document.querySelector("header .header-controls");
+      if (headerControls && headerControls.children.length === 0 && headerControls.parentNode) {
+        headerControls.parentNode.removeChild(headerControls);
+      }
       sidebar.insertBefore(
         make("div", "sidebar-section-heading sidebar-recent-heading", "Letzte Lernchats"),
         insertionPoint
       );
     }
+  }
+
+  function mountResponsiveSidebarControls(page) {
+    var ids = page === "chat"
+      ? ["modelBtn"]
+      : page === "code" ? ["modelBtn", "modeBtn"] : [];
+    var sidebar = document.getElementById("sidebar");
+    var tools = sidebar && sidebar.querySelector(".openchat-sidebar-tools");
+    if (!ids.length || !tools) {
+      return;
+    }
+    var labels = {
+      modelBtn: "Modell auswählen",
+      modeBtn: "Code-Bearbeitungsmodus auswählen"
+    };
+    var controls = [];
+    for (var i = 0; i < ids.length; i += 1) {
+      var node = document.getElementById(ids[i]);
+      if (node && node.parentNode) {
+        controls.push({
+          node: node,
+          parent: node.parentNode,
+          nextSibling: node.nextSibling,
+          label: labels[ids[i]]
+        });
+      }
+    }
+    function syncPlacement() {
+      if (window.innerWidth <= 900) {
+        var firstAction = tools.querySelector("[data-openchat-action]");
+        for (var controlIndex = 0; controlIndex < controls.length; controlIndex += 1) {
+          var control = controls[controlIndex];
+          control.node.classList.add("openchat-sidebar-action");
+          if (!control.node.getAttribute("aria-label")) {
+            control.node.setAttribute("aria-label", control.label);
+          }
+          if (!control.node.title) {
+            control.node.title = control.label;
+          }
+          if (control.node.parentNode !== tools) {
+            tools.insertBefore(control.node, firstAction || null);
+          }
+        }
+        return;
+      }
+      for (var restoreIndex = controls.length - 1; restoreIndex >= 0; restoreIndex -= 1) {
+        var saved = controls[restoreIndex];
+        saved.node.classList.remove("openchat-sidebar-action");
+        if (saved.node.parentNode !== saved.parent) {
+          var reference = saved.nextSibling && saved.nextSibling.parentNode === saved.parent
+            ? saved.nextSibling : null;
+          saved.parent.insertBefore(saved.node, reference);
+        }
+      }
+    }
+    syncPlacement();
+    window.addEventListener("resize", syncPlacement);
   }
 
   function openRequestedView() {
@@ -813,6 +883,7 @@
       }
     }
     applyConfig(currentConfig);
+    mountResponsiveSidebarControls(page);
     wireChatHome();
     wireLearnSidebar();
     fetchConfig(function (error) {
