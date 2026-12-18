@@ -27,6 +27,7 @@ import subprocess
 import sys
 import threading
 import time
+import tempfile
 import zipfile
 import difflib
 import importlib
@@ -52,6 +53,7 @@ CODE_HTML = os.path.join(BASE_DIR, "code.html")
 UI_CONFIG_PATH = os.path.join(BASE_DIR, "ui_config.json")
 UI_MANAGE_PATH = os.path.join(BASE_DIR, "manage.html")
 UI_SCRIPT_PATH = os.path.join(BASE_DIR, "openchat-ui.js")
+UI_MANAGE_SCRIPT_PATH = os.path.join(BASE_DIR, "manage.js")
 ZIP_PATH = os.path.join(BASE_DIR, "pi-chat.zip")
 CACHE_PATH = os.path.join(BASE_DIR, "models_cache.json")
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
@@ -183,6 +185,14 @@ def default_ui_config():
                 "dialogs": True,
                 "messages": True,
             },
+        },
+        "design": {
+            "variant": "midnight",
+            "blur": 18,
+            "opacity": 0.82,
+            "borderWidth": 1,
+            "accent": "#a998ff",
+            "pillScale": 1.15,
         },
         "icons": {},
     }
@@ -404,7 +414,7 @@ def _default_navigation():
 
 def validate_ui_config(data):
     if not isinstance(data, dict) or set(data) != {
-        "version", "navigation", "motion", "icons",
+        "version", "navigation", "motion", "design", "icons",
     }:
         raise ValueError("UI-Konfiguration hat ein ungültiges Format.")
     if data["version"] != 1:
@@ -462,6 +472,32 @@ def validate_ui_config(data):
             or any(not isinstance(value, bool) for value in sections.values())):
         raise ValueError("Animationsbereiche sind ungültig.")
 
+    design = data["design"]
+    if not isinstance(design, dict) or set(design) != {
+        "variant", "blur", "opacity", "borderWidth", "accent", "pillScale",
+    }:
+        raise ValueError("Navigation-Design ist ungültig.")
+    if design["variant"] not in ("warm", "midnight", "frost"):
+        raise ValueError("Unbekannte Glasvariante.")
+    if (isinstance(design["blur"], bool) or not isinstance(design["blur"], int)
+            or not 0 <= design["blur"] <= 32):
+        raise ValueError("Unschärfe muss zwischen 0 und 32 Pixeln liegen.")
+    if (isinstance(design["opacity"], bool)
+            or not isinstance(design["opacity"], (int, float))
+            or not 0.55 <= design["opacity"] <= 0.98):
+        raise ValueError("Deckkraft muss zwischen 0,55 und 0,98 liegen.")
+    if (isinstance(design["borderWidth"], bool)
+            or not isinstance(design["borderWidth"], (int, float))
+            or not 0 <= design["borderWidth"] <= 3):
+        raise ValueError("Randstärke muss zwischen 0 und 3 Pixeln liegen.")
+    if (not isinstance(design["accent"], str)
+            or not re.fullmatch(r"#[0-9a-fA-F]{6}", design["accent"])):
+        raise ValueError("Akzentfarbe muss ein sechsstelliger Hex-Farbwert sein.")
+    if (isinstance(design["pillScale"], bool)
+            or not isinstance(design["pillScale"], (int, float))
+            or not 1.0 <= design["pillScale"] <= 1.8):
+        raise ValueError("Pill-Größe muss zwischen 1,0 und 1,8 liegen.")
+
     icon_overrides = data["icons"]
     if not isinstance(icon_overrides, dict) or len(icon_overrides) > 1000:
         raise ValueError("Icon-Änderungen sind ungültig.")
@@ -495,6 +531,14 @@ def validate_ui_config(data):
             "duration": duration,
             "easing": motion["easing"],
             "sections": dict(sections),
+        },
+        "design": {
+            "variant": design["variant"],
+            "blur": design["blur"],
+            "opacity": design["opacity"],
+            "borderWidth": design["borderWidth"],
+            "accent": design["accent"].lower(),
+            "pillScale": design["pillScale"],
         },
         "icons": normalized_icons,
     }
@@ -611,7 +655,7 @@ def _handle_ui_get(handler, path):
             return True
         _ui_send_bytes(handler, 200, body, "application/javascript; charset=utf-8")
         return True
-    if path == "/manage":
+    if path in ("/manage", "/manage.js"):
         if not ui_request_is_local(
             handler.client_address,
             handler.headers,
@@ -622,13 +666,34 @@ def _handle_ui_get(handler, path):
                            "text/plain; charset=utf-8")
             return True
         try:
-            with open(UI_MANAGE_PATH, "rb") as file:
+            asset_path = UI_MANAGE_SCRIPT_PATH if path == "/manage.js" else UI_MANAGE_PATH
+            with open(asset_path, "rb") as file:
                 body = file.read()
         except OSError:
             _ui_send_bytes(handler, 500, b"Management page unavailable.",
                            "text/plain; charset=utf-8")
             return True
-        _ui_send_bytes(handler, 200, body, "text/html; charset=utf-8", csp=True)
+        content_type = (
+            "application/javascript; charset=utf-8"
+            if path == "/manage.js" else "text/html; charset=utf-8"
+        )
+        _ui_send_bytes(handler, 200, body, content_type, csp=path == "/manage")
+        return True
+    if path == "/api/ui-icons":
+        try:
+            body = json.dumps(
+                {"icons": build_ui_icon_catalog()},
+                ensure_ascii=False,
+            ).encode("utf-8")
+        except (OSError, RuntimeError) as error:
+            print("UI-Icon-Katalog konnte nicht geladen werden: %s" % error)
+            body = json.dumps(
+                {"error": "Icon-Katalog ist momentan nicht verfügbar."},
+                ensure_ascii=False,
+            ).encode("utf-8")
+            _ui_send_bytes(handler, 500, body, "application/json; charset=utf-8")
+            return True
+        _ui_send_bytes(handler, 200, body, "application/json; charset=utf-8")
         return True
     if path == "/api/ui-config":
         try:
