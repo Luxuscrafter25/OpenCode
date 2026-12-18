@@ -1,0 +1,1806 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+(function () {
+  var theme = "";
+  try { theme = localStorage.getItem("pi_theme") || ""; } catch (e) {}
+  if (theme !== "dark" && theme !== "light") {
+    theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  document.documentElement.setAttribute("data-theme", theme);
+})();
+</script>
+<title>Pi Lern-KI</title>
+<style>
+:root{--font-body:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--bg:#FAF9F5;--bg2:#F0EEE6;--card:#FFFFFF;--border:#E5E1D8;--text:#2A2620;--muted:#8A857A;--accent:#D97757;--accent-h:#C4643F;--danger:#B3261E;--shadow:0 2px 14px rgba(60,50,30,.08)}
+[data-theme="dark"]{--bg:#000000;--bg2:#101010;--card:#111111;--border:#292929;--text:#F2F2F2;--muted:#A0A0A0;--accent:#D97757;--accent-h:#E08A6C;--danger:#E57368;--shadow:0 2px 14px rgba(0,0,0,.7)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;padding:0}
+body{font-family:var(--font-body);background:var(--bg);color:var(--text);display:flex;flex-direction:column;overflow:hidden;font-size:15px;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit}
+.serif{font-family:Georgia,"Times New Roman",serif;font-weight:400}
+.spacer{flex:1}
+#errbox{position:fixed;top:0;left:0;right:0;z-index:999;display:none}
+.erritem{background:#B3261E;color:#fff;font:12px/1.5 Menlo,Consolas,monospace;padding:8px 40px 8px 12px;white-space:pre-wrap;word-wrap:break-word;position:relative}
+.erritem button{position:absolute;top:4px;right:6px;background:none;border:0;color:#fff;font-size:16px;cursor:pointer;padding:4px 8px}
+header{padding:10px 20px;border-bottom:1px solid var(--border);background:var(--card);display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:58px}
+.header-controls{display:flex;align-items:center;gap:6px}
+.skill-picker-btn{max-width:150px;border:1px solid var(--border);border-radius:9px;background:var(--card);color:var(--muted);padding:7px 10px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.skill-picker-btn:hover,.skill-picker-btn.has-skills{border-color:var(--accent);color:var(--text)}
+.skill-modal-card{width:min(560px,100%);max-height:85vh;display:flex;flex-direction:column}
+.skill-modal-description{color:var(--muted);font-size:13px;line-height:1.5;margin:10px 0}
+.skill-search{width:100%;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);padding:10px 12px;font:inherit}
+.skill-list{display:flex;flex-direction:column;gap:7px;max-height:min(56vh,480px);min-height:90px;overflow-y:auto;overscroll-behavior:contain;padding:2px 4px 2px 0}
+.skill-option{display:flex;align-items:flex-start;gap:11px;padding:11px 12px;border:1px solid var(--border);border-radius:11px;cursor:pointer}
+.skill-option:hover{background:var(--bg2)}
+.skill-option input{margin:3px 0 0;accent-color:var(--accent);flex:0 0 auto}
+.skill-option-copy{min-width:0}
+.skill-option-name{display:block;font-size:13px;font-weight:600}
+.skill-option-description{display:block;margin-top:3px;color:var(--muted);font-size:12px;line-height:1.4}
+.skill-modal-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;color:var(--muted);font-size:12px}
+.skill-modal-footer button{border:0;border-radius:9px;background:var(--accent);color:#fff;padding:8px 14px;cursor:pointer}
+.header-action{border:1px solid var(--border);border-radius:9px;background:var(--bg2);color:var(--muted);padding:7px 10px;font-size:12px;cursor:pointer}
+.header-action:hover{border-color:var(--accent);color:var(--text)}
+.modal-backdrop[hidden]{display:none}
+.modal-backdrop{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.68)}
+.modal-card{width:min(560px,100%);max-height:85vh;overflow:auto;padding:18px;border:1px solid var(--border);border-radius:16px;background:var(--card);box-shadow:var(--shadow)}
+.modal-head{display:flex;align-items:center;gap:12px}
+.modal-head h2{flex:1;margin:0;font-size:18px}
+.artifact-row{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)}
+.artifact-row a{flex:1;min-width:0;color:var(--text);text-decoration:none}
+.artifact-row a:hover{color:var(--accent)}
+.artifact-sub{display:block;color:var(--muted);font-size:12px;margin-top:3px}
+.artifact-delete{border:0;background:none;color:var(--muted);cursor:pointer;padding:6px}
+.brand{display:flex;align-items:center;min-width:0}
+.brand-mark{color:var(--accent);line-height:0;margin-right:9px}
+.brand-mark svg{width:22px;height:22px}
+header h1{margin:0;font-size:20px}
+header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
+#themeBtn{background:none;border:0;cursor:pointer;padding:8px;border-radius:9px;color:var(--muted);line-height:0}
+#themeBtn:hover{background:var(--bg2);color:var(--text)}
+#themeBtn svg{width:20px;height:20px}
+#menuBtn{display:none;background:none;border:0;border-radius:9px;color:var(--muted);cursor:pointer;padding:8px;line-height:0}
+#menuBtn:hover{background:var(--bg2);color:var(--text)}
+#menuBtn svg{width:20px;height:20px}
+#layout{flex:1;min-height:0;display:flex;width:100%}
+#sidebar{width:264px;flex-shrink:0;display:flex;flex-direction:column;min-height:0;padding:12px;border-right:1px solid var(--border);background:var(--card)}
+.sidebar-top{display:flex;gap:8px;margin-bottom:12px}
+#newChatBtn{width:100%;border:1px solid var(--border);border-radius:11px;background:var(--bg2);padding:10px 12px;text-align:left;cursor:pointer}
+#newChatBtn:hover{border-color:var(--accent)}
+#chatList{min-height:0;flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+.learn-chat-item{display:flex;align-items:center;gap:4px;min-width:0;border-radius:9px}
+.learn-chat-item.active{background:var(--bg2)}
+.learn-chat-open{min-width:0;flex:1;border:0;background:transparent;color:var(--text);padding:9px 10px;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.learn-chat-delete{flex-shrink:0;border:0;background:transparent;color:var(--muted);cursor:pointer;border-radius:7px;padding:6px 8px;opacity:.5}
+.learn-chat-item:hover .learn-chat-delete,.learn-chat-item.active .learn-chat-delete{opacity:1}
+.learn-chat-delete:hover{color:var(--danger);background:var(--border)}
+.sidebar-empty{padding:9px 10px;color:var(--muted);font-size:12px}
+.sidebar-footer{border-top:1px solid var(--border);padding:11px 4px 2px;color:var(--muted);font-size:12px}
+.sidebar-footer a{color:var(--accent)}
+#sidebarBackdrop{display:none}
+#main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;width:100%;max-width:800px;margin:0 auto;padding:8px 18px 10px}
+#chat{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding:10px 0;-webkit-overflow-scrolling:touch}
+#emptyState{text-align:center;margin:auto;padding:18px 12px 34px;color:var(--muted)}
+.empty-star{color:var(--accent);margin-bottom:12px}
+.empty-star svg{width:42px;height:42px}
+#emptyState h2{color:var(--text);font-size:26px;margin:0 0 8px}
+#emptyState p{font-size:14px;margin:0}
+.msg{max-width:88%;padding:11px 15px;border-radius:17px;line-height:1.6;word-wrap:break-word;overflow-wrap:anywhere}
+.msg.user{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:5px;white-space:pre-wrap}
+.msg.assistant{align-self:flex-start;background:var(--card);border:1px solid var(--border);border-bottom-left-radius:5px}
+.msg.assistant pre{background:var(--bg2);padding:10px;border-radius:8px;overflow-x:auto;font-size:13px}
+.msg.assistant code{background:var(--bg2);padding:2px 5px;border-radius:4px;font-size:.9em}
+.msg.assistant table{border-collapse:collapse;margin:8px 0;width:100%}
+.msg.assistant th,.msg.assistant td{border:1px solid var(--border);padding:6px 10px;text-align:left;font-size:13px}
+.msg.assistant th{background:var(--bg2);font-weight:600}
+.reasoning{border-left:3px solid var(--border);margin:4px 0 8px;padding:2px 0 2px 12px;color:var(--muted);font-size:13px}
+.reasoning-head{cursor:pointer;font-size:13px;color:var(--muted);display:flex;align-items:center;padding:4px 0}
+.reasoning-head:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.reasoning-body{white-space:pre-wrap;max-height:200px;overflow-y:auto;margin-top:4px}
+.web-sources{margin:10px 0 2px;color:var(--text);font-size:12px}
+.web-sources summary{width:max-content;max-width:100%;padding:6px 10px;border:1px solid var(--border);border-radius:999px;background:var(--bg2);color:var(--muted);cursor:pointer;list-style:none}
+.web-sources summary::-webkit-details-marker{display:none}
+.web-source-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;margin-left:5px;padding:0 5px;border-radius:10px;background:var(--border);color:var(--text);font-size:10px}
+.web-source-list{display:grid;gap:5px;margin-top:7px}
+.web-source-row{display:flex;align-items:stretch;gap:5px}
+.web-source-row .web-source{flex:1;min-width:0}
+.web-source-save{border:1px solid var(--border);border-radius:9px;background:var(--bg2);color:var(--muted);padding:6px 9px;font-size:11px;cursor:pointer}
+.web-source-save:hover{border-color:var(--accent);color:var(--text)}
+.web-source-save:disabled{opacity:.5;cursor:default}
+.web-source{display:block;padding:8px 10px;border:1px solid var(--border);border-radius:9px;background:var(--bg2);color:var(--text);text-decoration:none}
+.web-source:hover{border-color:var(--accent)}
+.web-source-title{display:block;font-weight:600;line-height:1.35}
+.web-source-domain{display:block;margin-top:2px;color:var(--muted);font-size:11px}
+.web-source-error{color:var(--danger);padding:4px 2px}
+.learning-feedback{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.learning-feedback button{border:1px solid var(--border);border-radius:8px;background:var(--bg2);color:var(--muted);padding:5px 9px;font-size:12px;cursor:pointer}
+.learning-feedback button:hover,.learning-feedback button.selected{border-color:var(--accent);color:var(--accent)}
+#status{display:flex;align-items:center;justify-content:center;gap:8px;min-height:20px;color:var(--muted);font-size:12.5px;text-align:center}
+#status:empty{display:none}
+#status.loading:before{content:"";width:13px;height:13px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite}
+#status.error{color:var(--danger)}
+
+.ppt-card{max-width:560px;margin:14px 0;padding:12px;background:var(--bg2);border:1px solid var(--border);border-radius:16px}
+.ppt-head{display:flex;align-items:center;gap:12px}
+.ppt-icon{width:46px;height:54px;display:flex;align-items:flex-end;justify-content:center;flex-shrink:0;padding-bottom:9px;border-radius:9px;background:#d95732;color:#fff;font:800 12px/1 var(--font-body);letter-spacing:.3px;box-shadow:0 2px 6px rgba(0,0,0,.14);position:relative}
+.ppt-icon.ppt-file{background:#d95732}
+.ppt-icon.word-file{background:#316ac5}
+.ppt-icon:before{content:"";position:absolute;left:8px;top:15px;width:20px;height:2px;background:rgba(255,255,255,.62);box-shadow:0 6px rgba(255,255,255,.62),0 12px rgba(255,255,255,.62)}
+.ppt-icon:after{content:"";position:absolute;right:0;top:0;width:14px;height:14px;background:#f4a28a;border-radius:0 9px 0 7px}
+.pdf-file{width:46px;height:54px;flex-shrink:0;border-radius:9px;position:relative;display:flex;align-items:flex-end;justify-content:center;padding-bottom:9px;color:#fff;font:800 12px/1 var(--font-body);letter-spacing:.3px;box-shadow:0 2px 6px rgba(0,0,0,.14);background:#c94444}
+.ppt-icon.pdf-file:after{background:#ef9c9c}
+.ppt-icon.word-file:after{background:#91b2e5}
+.ppt-meta{min-width:0;flex:1}
+.ppt-title{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ppt-state{font-size:12px;color:var(--muted);margin-top:4px}
+.ppt-track{height:3px;margin:11px 0 10px;background:var(--border);border-radius:4px;overflow:hidden}
+.ppt-fill{height:100%;width:0;background:#a9c29a;transition:width .25s ease}
+.ppt-card[data-step="0"] .ppt-fill{width:18%}
+.ppt-card[data-step="1"] .ppt-fill{width:48%}
+.ppt-card[data-step="2"] .ppt-fill{width:78%}
+.ppt-card[data-step="done"] .ppt-fill{width:100%}
+.ppt-steps{margin-left:7px;padding-left:13px;border-left:1px solid var(--border);display:grid;gap:6px}
+.ppt-step{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px}
+.ppt-mark{width:13px;height:13px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.ppt-step.active{color:var(--text);font-weight:600}
+.ppt-step.done{color:var(--muted)}
+.ppt-step.done .ppt-mark:before{content:"✓";color:#a9c29a}
+.ppt-step.active .ppt-mark:before{content:"";width:10px;height:10px;border:1.5px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite}
+.ppt-card.error{border-color:var(--danger)}
+.ppt-card.error .ppt-state,.ppt-card.error .ppt-step.active{color:var(--danger)}
+.ppt-download{display:inline-flex;align-items:center;gap:7px;margin:11px 0 0 60px;padding:8px 12px;border:0;border-radius:9px;background:var(--accent);color:#fff;text-decoration:none;font-size:12.5px;cursor:pointer}
+.ppt-download:hover{background:var(--accent-h)}
+.ppt-download.ppt-preview-button{background:var(--bg2);color:var(--text);border:1px solid var(--border);margin-right:7px}
+.ppt-download.ppt-preview-button:hover{background:var(--bg2);border-color:var(--accent)}
+#pptPreviewModal[hidden]{display:none}
+#pptPreviewModal:not([hidden]){display:flex}
+#pptPreviewModal{position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;padding:18px;background:rgba(5,10,20,.78)}
+.ppt-preview-shell{width:min(1100px,100%);max-height:100%;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--border);border-radius:16px;background:var(--card);box-shadow:0 20px 70px rgba(0,0,0,.35)}
+.ppt-preview-toolbar{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border)}
+.ppt-preview-heading{min-width:0;flex:1}
+.ppt-preview-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:650}
+.ppt-preview-count{margin-top:3px;color:var(--muted);font-size:12px}
+.ppt-preview-toolbar button{min-width:38px;height:36px;border:1px solid var(--border);border-radius:9px;background:var(--bg2);color:var(--text);font:inherit;cursor:pointer}
+.ppt-preview-toolbar button:hover:not(:disabled){border-color:var(--accent)}
+.ppt-preview-toolbar button:disabled{opacity:.45;cursor:default}
+.ppt-preview-stage{overflow:auto;padding:clamp(12px,3vw,30px);background:var(--bg)}
+.ppt-preview-slide{width:min(100%,1000px);aspect-ratio:16/9;min-height:260px;margin:0 auto;display:flex;flex-direction:column;overflow:auto;padding:clamp(18px,4vw,48px);border:1px solid var(--border);border-radius:10px;background:var(--card);box-shadow:0 8px 24px rgba(0,0,0,.16)}
+.ppt-preview-kicker{color:var(--accent);font-size:clamp(9px,1vw,12px);font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.ppt-preview-slide h2{margin:clamp(10px,2vw,20px) 0;color:var(--text);font:700 clamp(20px,3.2vw,38px)/1.15 var(--font-body)}
+.ppt-preview-rule{width:54px;height:4px;flex-shrink:0;border-radius:4px;background:var(--accent)}
+.ppt-preview-content{overflow:auto;margin-top:clamp(12px,2vw,22px);color:var(--text);font-size:clamp(12px,1.55vw,18px);line-height:1.55}
+.ppt-preview-content p{margin:0 0 .65em}
+.ppt-preview-content h1,.ppt-preview-content h2,.ppt-preview-content h3{margin:.5em 0 .35em;color:var(--text);font-size:1.15em}
+.ppt-preview-content table{width:100%;border-collapse:collapse}
+.ppt-preview-content th,.ppt-preview-content td{padding:5px 8px;border:1px solid var(--border);text-align:left}
+.ppt-preview-footer{margin-top:auto;padding-top:10px;color:var(--muted);font-size:11px;text-align:right}
+@media(max-width:600px){#pptPreviewModal{padding:8px}.ppt-preview-toolbar{gap:6px;padding:10px}.ppt-preview-slide{min-height:220px;padding:16px}.ppt-preview-toolbar button{min-width:34px}}
+#composerWrap{padding:8px 0 max(4px,env(safe-area-inset-bottom))}
+.composer{background:var(--card);border:1px solid var(--border);border-radius:22px;box-shadow:var(--shadow);padding:12px 14px 9px;transition:border-color .15s,background .15s}
+.composer.dragover{border-color:var(--accent);background:var(--bg2)}
+#input{display:block;width:100%;border:0;outline:0;resize:none;background:transparent;color:var(--text);font:inherit;font-size:16px;line-height:1.5;max-height:180px;min-height:28px;padding:0;margin:0}
+#input::placeholder{color:var(--muted)}
+.composer-row{display:flex;align-items:center;gap:8px;margin-top:8px}
+#attachBtn{width:36px;height:36px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;flex-shrink:0}
+#attachBtn:hover{background:var(--bg2);color:var(--text)}
+#attachBtn:disabled{opacity:.5;cursor:default}
+#attachBtn svg{width:18px;height:18px}
+#dictationBtn{width:36px;height:36px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;flex-shrink:0}
+#dictationBtn:hover{background:var(--bg2);color:var(--text)}
+#dictationBtn:disabled{opacity:.5;cursor:default}
+#dictationBtn svg{width:18px;height:18px}
+#dictationBtn.recording{border-color:var(--danger);color:var(--danger)}
+#dictationBtn.recording svg{animation:dictation-pulse 1.2s ease-in-out infinite}
+@keyframes dictation-pulse{50%{opacity:.35}}
+#dictationPreview{margin-top:7px;color:var(--muted);font-size:12px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+#dictationPreview:empty{display:none}
+#attachHint{color:var(--muted);font-size:12px}
+#sendBtn{width:40px;height:40px;border-radius:50%;background:var(--accent);color:#fff;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+#sendBtn:hover{background:var(--accent-h)}
+#sendBtn:disabled{opacity:.5;cursor:default}
+#sendBtn svg{width:20px;height:20px}
+#fileInput{display:none}
+#fileList{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+#fileList:empty{display:none}
+.file-chip{max-width:100%;background:var(--bg2);border:1px solid var(--border);padding:4px 8px 4px 10px;border-radius:9px;font-size:12px;display:inline-flex;align-items:center;gap:7px}
+.file-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-chip button{width:20px;height:20px;display:flex;align-items:center;justify-content:center;background:none;border:0;border-radius:50%;color:var(--muted);cursor:pointer;font-size:16px;padding:0;flex-shrink:0}
+.file-chip button:hover{background:var(--border);color:var(--danger)}
+@media (max-width:600px){
+  header{padding:9px 13px}
+  header .sub{font-size:11.5px}
+  #menuBtn{display:block}
+  #sidebar{position:fixed;z-index:31;left:0;top:58px;bottom:0;width:min(84vw,300px);transform:translateX(-105%);transition:transform .2s ease;box-shadow:var(--shadow)}
+  #layout.sidebar-open #sidebar{transform:translateX(0)}
+  #sidebarBackdrop{display:none;position:fixed;z-index:30;inset:58px 0 0;background:rgba(0,0,0,.45)}
+  #layout.sidebar-open #sidebarBackdrop{display:block}
+  #main{padding:6px 10px 6px}
+  #emptyState h2{font-size:22px}
+  .msg{max-width:94%}
+  .composer{padding:10px 11px 8px;border-radius:18px}
+  #composerWrap{padding-top:6px}
+}
+</style>
+</head>
+<body>
+<div id="errbox"></div>
+<header>
+  <button id="menuBtn" type="button" aria-label="Lernverlauf öffnen" aria-expanded="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+  </button>
+  <div class="brand">
+    <span class="brand-mark"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5c.5 0 .9.3 1 .8l1.2 5.2 4.6-2.6c.4-.2.9-.2 1.2.2.3.3.4.8.1 1.2l-2.6 4.5 5.2 1.2c.5.1.8.5.8 1s-.3.9-.8 1l-5.2 1.2 2.6 4.5c.2.4.2.9-.1 1.2-.3.3-.8.4-1.2.2l-4.6-2.6-1.2 5.2c-.1.5-.5.8-1 .8s-.9-.3-1-.8l-1.2-5.2-4.6 2.6c-.4.2-.9.1-1.2-.2-.3-.3-.4-.8-.1-1.2l2.6-4.5-5.2-1.2c-.5-.1-.8-.5-.8-1s.3-.9.8-1l5.2-1.2-2.6-4.5c-.2-.4-.2-.9.1-1.2.3-.3.8-.4 1.2-.2l4.6 2.6 1.2-5.2c.1-.5.5-.8 1-.8z"/></svg></span>
+    <div>
+    <h1 class="serif">Pi Lern-KI</h1>
+    <div class="sub">Fragen stellen, Unterlagen anhängen und gemeinsam lernen.</div>
+    </div>
+  </div>
+  <div class="header-controls">
+    <button id="skillPickerBtn" class="skill-picker-btn" type="button" aria-haspopup="dialog" aria-controls="skillModal">Skills · 0</button>
+    <button id="skillsBtn" class="header-action" type="button" title="Öffentlichen GitHub-Skill importieren">Skill +</button>
+    <button id="profileBtn" class="header-action" type="button">Profil</button>
+    <button id="artifactsBtn" class="header-action" type="button">Artefakte</button>
+    <button id="themeBtn" type="button" title="Hell/Dunkel">
+      <span id="iconSun" style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>
+      <span id="iconMoon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></span>
+    </button>
+  </div>
+</header>
+
+<div id="layout">
+  <aside id="sidebar" aria-label="Gespeicherte Lernchats">
+    <div class="sidebar-top"><button id="newChatBtn" type="button">＋ Neuer Lernchat</button></div>
+    <div id="chatList"><div class="sidebar-empty">Lade Lernverläufe …</div></div>
+    <div class="sidebar-footer">
+      <span id="authText">Lernverläufe sind in deinem Konto gespeichert.</span>
+      <a id="loginLink" href="#" style="display:none">Zum Konto anmelden</a>
+    </div>
+  </aside>
+  <div id="sidebarBackdrop" aria-hidden="true"></div>
+<main id="main">
+  <div id="chat" role="log" aria-live="polite">
+    <div id="emptyState">
+      <div class="empty-star"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5c.5 0 .9.3 1 .8l1.2 5.2 4.6-2.6c.4-.2.9-.2 1.2.2.3.3.4.8.1 1.2l-2.6 4.5 5.2 1.2c.5.1.8.5.8 1s-.3.9-.8 1l-5.2 1.2 2.6 4.5c.2.4.2.9-.1 1.2-.3.3-.8.4-1.2.2l-4.6-2.6-1.2 5.2c-.1.5-.5.8-1 .8s-.9-.3-1-.8l-1.2-5.2-4.6 2.6c-.4.2-.9.1-1.2-.2-.3-.3-.4-.8-.1-1.2l2.6-4.5-5.2-1.2c-.5-.1-.8-.5-.8-1s.3-.9.8-1l5.2-1.2-2.6-4.5c-.2-.4-.2-.9.1-1.2.3-.3.8-.4 1.2-.2l4.6 2.6 1.2-5.2c.1-.5.5-.8 1-.8z"/></svg></div>
+      <h2 class="serif">Was möchtest du heute lernen?</h2>
+      <p>Stelle eine Frage oder hänge mit der Büroklammer Unterlagen an.</p>
+    </div>
+  </div>
+  <div id="status" role="status" aria-live="polite"></div>
+  <div id="composerWrap">
+    <div id="composer" class="composer">
+      <div id="fileList"></div>
+      <textarea id="input" rows="1" placeholder="Stelle eine Frage …"></textarea>
+      <div id="dictationPreview" aria-live="polite"></div>
+      <div class="composer-row">
+        <button id="attachBtn" type="button" title="Dateien anhängen" aria-label="Dateien anhängen">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l10.6-10.6a4 4 0 0 1 5.66 5.66L9.43 17.4a2 2 0 0 1-2.83-2.83l9.9-9.9"/></svg>
+        </button>
+        <span id="attachHint">Dateien anhängen</span>
+        <span class="spacer"></span>
+        <button id="dictationBtn" type="button" title="Diktieren" aria-label="Diktieren" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>
+        </button>
+        <button id="sendBtn" type="button" title="Senden" aria-label="Senden">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
+        </button>
+      </div>
+    </div>
+    <input type="file" id="fileInput" multiple>
+  </div>
+</main>
+</div>
+
+<div id="pptPreviewModal" hidden>
+  <section class="ppt-preview-shell" role="dialog" aria-modal="true" aria-labelledby="pptPreviewTitle">
+    <div class="ppt-preview-toolbar">
+      <div class="ppt-preview-heading">
+        <div id="pptPreviewTitle" class="ppt-preview-title">Folienvorschau</div>
+        <div id="pptPreviewCount" class="ppt-preview-count"></div>
+      </div>
+      <button id="pptPreviewPrevious" type="button" aria-label="Vorherige Folie">‹</button>
+      <button id="pptPreviewNext" type="button" aria-label="Nächste Folie">›</button>
+      <button id="pptPreviewClose" type="button" aria-label="Vorschau schließen">×</button>
+    </div>
+    <div class="ppt-preview-stage">
+      <article id="pptPreviewSlide" class="ppt-preview-slide"></article>
+    </div>
+  </section>
+</div>
+<div id="artifactModal" class="modal-backdrop" hidden>
+  <div class="modal-card">
+    <div class="modal-head"><h2>Meine Artefakte</h2><button id="artifactClose" class="header-action" type="button">Schließen</button></div>
+    <div id="artifactList" class="muted">Lade gespeicherte Antworten und Quellen …</div>
+  </div>
+</div>
+<div id="skillModal" class="modal-backdrop" hidden>
+  <section class="modal-card skill-modal-card" role="dialog" aria-modal="true" aria-labelledby="skillModalTitle">
+    <div class="modal-head"><h2 id="skillModalTitle">Skills für diesen Chat</h2><button id="skillClose" class="header-action" type="button">Schließen</button></div>
+    <p class="skill-modal-description">Aktiviere einen oder mehrere Skills. Die Auswahl wird für diesen Lernchat gespeichert und bei jeder Frage an die KI mitgegeben.</p>
+    <input id="skillSearch" class="skill-search" type="search" placeholder="Skills durchsuchen …" aria-label="Skills durchsuchen">
+    <div id="skillList" class="skill-list" role="group" aria-label="Verfügbare Skills"></div>
+    <div class="skill-modal-footer"><span id="skillCount">0 Skills aktiv</span><button id="skillDone" type="button">Fertig</button></div>
+  </section>
+</div>
+<script>
+(function () {
+  "use strict";
+  window.onerror = function (msg, src, line) {
+    showErr(String(msg) + " @ " + (line || 0));
+    return false;
+  };
+  function showErr(text) {
+    var box = document.getElementById("errbox");
+    box.style.display = "block";
+    var item = document.createElement("div");
+    item.className = "erritem";
+    item.appendChild(document.createTextNode("Fehler: " + text));
+    var btn = document.createElement("button");
+    btn.textContent = "\u00d7";
+    btn.onclick = function () { box.removeChild(item); if (!box.childNodes.length) box.style.display = "none"; };
+    item.appendChild(btn);
+    box.appendChild(item);
+  }
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+  var uploadedFiles = [];
+  var streaming = false;
+  var dictationSession = null;
+  var dictationStarting = false;
+  var currentChatId = null;
+  var currentChatFormat = null;
+  var currentChatTitle = "";
+  var emptyStateHTML = $("emptyState").outerHTML;
+
+  function setEmptyStateVisible(visible) {
+    var emptyState = $("emptyState");
+    if (!emptyState && visible) {
+      $("chat").insertAdjacentHTML("afterbegin", emptyStateHTML);
+      emptyState = $("emptyState");
+    }
+    if (emptyState) emptyState.style.display = visible ? "" : "none";
+  }
+
+  function showLoginRequired() {
+    $("authText").textContent = "Bitte melde dich mit deinem Pi-Konto an, um Lernchats zu speichern.";
+    var loginLink = $("loginLink");
+    loginLink.href = window.location.protocol + "//" + window.location.hostname + ":8000/";
+    loginLink.style.display = "";
+  }
+  function apiRequest(method, path, payload, callback) {
+    var request = new XMLHttpRequest();
+    request.open(method, path, true);
+    request.timeout = 20000;
+    if (payload !== undefined) request.setRequestHeader("Content-Type", "application/json");
+    request.onload = function () {
+      var data = {};
+      try { data = JSON.parse(request.responseText || "{}"); } catch (e) {}
+      if (request.status === 401) showLoginRequired();
+      callback(request.status >= 200 && request.status < 300 ? null :
+        (data.error || "Anfrage fehlgeschlagen (HTTP " + request.status + ")."), data, request.status);
+    };
+    request.onerror = function () { callback("Verbindung zum Lernserver fehlgeschlagen.", null, 0); };
+    request.ontimeout = function () { callback("Zeitüberschreitung beim Lernserver.", null, 0); };
+    request.send(payload === undefined ? null : JSON.stringify(payload));
+  }
+  var me = null, profile = null;
+  var skillCatalog = [], selectedSkillIds = [];
+  function loadProfile() {
+    apiRequest("GET", "/api/user/profile", undefined, function (error, data) {
+      if (error || !data || !data.profile) return;
+      profile = data.profile;
+      $("authText").textContent = (profile.display_name || me.username) + " · Lernverläufe und Profil";
+      $("profileBtn").textContent = profile.display_name || me.username;
+    });
+  }
+  function editProfile() {
+    apiRequest("GET", "/api/user/profile", undefined, function (error, data) {
+      if (error || !data || !data.profile) { setStatus(error || "Profil konnte nicht geladen werden.", "error"); return; }
+      profile = data.profile;
+      var name = window.prompt("Anzeigename (leer = Benutzername):", profile.display_name || "");
+      if (name === null) return;
+      var memory = window.prompt("Optionale Memory-Notiz (z. B. bevorzugte Sprache oder Lernstil, maximal 2.000 Zeichen):",
+        profile.memory_text || "");
+      if (memory === null) return;
+      var enabled = profile.personalization_enabled
+        ? window.confirm("Personalisierung ist aktiv. OK = aktiviert lassen, Abbrechen = deaktivieren und Feedback löschen.")
+        : window.confirm("Personalisierung freiwillig aktivieren? Antwortbewertungen werden dafür als Stilhinweise gespeichert.");
+      apiRequest("POST", "/api/user/profile", {
+        display_name: name, memory_text: memory, personalization_enabled: enabled
+      }, function (saveError, saved) {
+        if (saveError) { setStatus(saveError, "error"); return; }
+        profile = saved.profile;
+        $("authText").textContent = (profile.display_name || me.username) + " · Lernverläufe und Profil";
+        $("profileBtn").textContent = profile.display_name || me.username;
+        window.alert(profile.personalization_enabled
+          ? "Personalisierung ist aktiviert. Du kannst sie jederzeit hier ausschalten."
+          : "Personalisierung ist deaktiviert; gespeichertes Feedback wurde gelöscht.");
+      });
+    });
+  }
+  function loadSkills() {
+    if (!me) return;
+    apiRequest("GET", "/api/user/skills?surface=learn", undefined, function (error, data) {
+      if (error || !data) { setStatus(error || "Skills konnten nicht geladen werden.", "error"); return; }
+      skillCatalog = data.skills || [];
+      var available = {};
+      for (var i = 0; i < skillCatalog.length; i++) available[skillCatalog[i].id] = true;
+      var previous = selectedSkillIds.length;
+      selectedSkillIds = selectedSkillIds.filter(function (id) { return available[id]; });
+      renderSkillPicker();
+      if (selectedSkillIds.length !== previous) saveChatSkillSelection();
+    });
+  }
+  function updateSkillPickerButton() {
+    var button = $("skillPickerBtn");
+    button.textContent = "Skills · " + selectedSkillIds.length;
+    button.className = "skill-picker-btn" + (selectedSkillIds.length ? " has-skills" : "");
+    $("skillCount").textContent = selectedSkillIds.length
+      + (selectedSkillIds.length === 1 ? " Skill aktiv" : " Skills aktiv");
+  }
+  function renderSkillPicker() {
+    var list = $("skillList");
+    var query = $("skillSearch").value.toLowerCase().replace(/^\s+|\s+$/g, "");
+    list.innerHTML = "";
+    var shown = 0;
+    for (var i = 0; i < skillCatalog.length; i++) {
+      var skill = skillCatalog[i];
+      var labelText = (skill.name + " " + (skill.description || "")).toLowerCase();
+      if (query && labelText.indexOf(query) < 0) continue;
+      shown++;
+      var row = el("label", "skill-option");
+      var checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = selectedSkillIds.indexOf(skill.id) >= 0;
+      checkbox.onchange = (function (item, input) {
+        return function () {
+          var next = selectedSkillIds.slice();
+          var position = next.indexOf(item.id);
+          if (input.checked && position < 0) {
+            var chars = Number(item.instruction_chars) || 0;
+            for (var j = 0; j < next.length; j++) {
+              for (var k = 0; k < skillCatalog.length; k++) {
+                if (skillCatalog[k].id === next[j]) chars += Number(skillCatalog[k].instruction_chars) || 0;
+              }
+            }
+            if (chars > 65536) {
+              input.checked = false;
+              setStatus("Die ausgewählten Skills dürfen zusammen höchstens 64 KB Anweisungen enthalten.", "error");
+              return;
+            }
+            next.push(item.id);
+          } else if (!input.checked && position >= 0) {
+            next.splice(position, 1);
+          }
+          selectedSkillIds = next;
+          renderSkillPicker();
+        };
+      })(skill, checkbox);
+      var copy = el("span", "skill-option-copy");
+      copy.appendChild(el("span", "skill-option-name", skill.name));
+      if (skill.description) copy.appendChild(el("span", "skill-option-description", skill.description));
+      row.appendChild(checkbox);
+      row.appendChild(copy);
+      list.appendChild(row);
+    }
+    if (!shown) list.appendChild(el("div", "sidebar-empty", skillCatalog.length
+      ? "Keine passenden Skills gefunden." : "Für diesen Bereich sind keine Skills verfügbar."));
+    updateSkillPickerButton();
+  }
+  function saveChatSkillSelection() {
+    if (!currentChatId) return;
+    var chatId = currentChatId;
+    apiRequest("POST", "/api/lern/chats/" + encodeURIComponent(chatId) + "/skills",
+      { skill_ids: selectedSkillIds.slice() }, function (error) {
+        if (error) { setStatus(error, "error"); return; }
+      });
+  }
+  function setChatSkillSelection(skillIds) {
+    selectedSkillIds = Array.isArray(skillIds) ? skillIds.slice() : [];
+    renderSkillPicker();
+  }
+  function openSkillPicker() {
+    $("skillSearch").value = "";
+    renderSkillPicker();
+    $("skillModal").hidden = false;
+    $("skillSearch").focus();
+  }
+  function closeSkillPicker() {
+    $("skillModal").hidden = true;
+    saveChatSkillSelection();
+  }
+  function importSkill() {
+    var repo = window.prompt("Öffentlicher GitHub-Link zu einem Repository mit SKILL.md:");
+    if (!repo) return;
+    function submit(path) {
+      apiRequest("POST", "/api/user/skills/import", { github_url: repo, skill_path: path || "" },
+        function (error, data) {
+          if (error) {
+            var choices = error.match(/Mehrere Skills gefunden\. Bitte einen Pfad auswählen: (.+)/);
+            if (choices) {
+              var selected = window.prompt("Mehrere SKILL.md-Dateien gefunden. Bitte Pfad eingeben:\n" + choices[1]);
+              if (selected) submit(selected.trim());
+              return;
+            }
+            setStatus(error, "error");
+            return;
+          }
+          var skillId = "user:" + data.skill.id;
+          if (selectedSkillIds.indexOf(skillId) < 0) selectedSkillIds.push(skillId);
+          loadSkills();
+          closeSkillPicker();
+          setStatus(data.message || "Skill importiert.");
+        });
+    }
+    submit("");
+  }
+  function saveLearningArtifact(chatId, messageId, title, kind, url, callback) {
+    apiRequest("POST", "/api/user/artifacts", {
+      surface: "learn", chat_id: chatId, message_id: messageId,
+      title: title, kind: kind || "answer", url: url || ""
+    }, function (error) {
+      if (error) { setStatus(error, "error"); return; }
+      if (callback) callback();
+    });
+  }
+  function openArtifacts() {
+    $("artifactModal").hidden = false;
+    var list = $("artifactList");
+    list.textContent = "Lade gespeicherte Antworten und Quellen …";
+    apiRequest("GET", "/api/user/artifacts", undefined, function (error, data) {
+      if (error) { list.textContent = error; return; }
+      list.innerHTML = "";
+      var items = (data && data.artifacts) || [];
+      if (!items.length) { list.textContent = "Noch keine Artefakte. Speichere Antworten oder Quellen über „Merken“."; return; }
+      for (var i = 0; i < items.length; i++) {
+        (function (item) {
+          var row = el("div", "artifact-row");
+          var link = el("a", "", item.title || "Gespeichertes Ergebnis");
+          link.href = item.url || (window.location.protocol + "//" + window.location.hostname
+            + ":8001/?chat=" + encodeURIComponent(item.chat_id));
+          if (item.url) { link.target = "_blank"; link.rel = "noopener noreferrer"; }
+          link.appendChild(el("span", "artifact-sub", item.surface + " · " + item.kind));
+          row.appendChild(link);
+          var remove = el("button", "artifact-delete", "Löschen");
+          remove.type = "button";
+          remove.onclick = function () {
+            apiRequest("DELETE", "/api/user/artifacts/" + item.id, undefined, function (deleteError) {
+              if (deleteError) { setStatus(deleteError, "error"); return; }
+              openArtifacts();
+            });
+          };
+          row.appendChild(remove);
+          list.appendChild(row);
+        })(items[i]);
+      }
+    });
+  }
+  function addLearningFeedback(ctx, messageId, chatId, savedRating) {
+    if (!messageId || !chatId) return;
+    var controls = el("div", "learning-feedback");
+    var choices = [[1, "👍"], [-1, "👎"]];
+    for (var i = 0; i < choices.length; i++) {
+      (function (rating, label) {
+        var button = el("button", "", label);
+        button.type = "button";
+        if (savedRating === rating) button.classList.add("selected");
+        button.title = "Bewertung wird nur bei aktivierter Personalisierung gespeichert";
+        button.onclick = function () {
+          if (!profile || !profile.personalization_enabled) {
+            setStatus("Aktiviere die optionale Personalisierung zuerst über Profil.", "error");
+            return;
+          }
+          apiRequest("POST", "/api/user/feedback", {
+            surface: "learn", chat_id: chatId, message_id: messageId, rating: rating
+          }, function (error) {
+            if (error) { setStatus(error, "error"); return; }
+            button.classList.add("selected");
+            var siblings = controls.querySelectorAll("button");
+            for (var j = 0; j < siblings.length; j++) if (siblings[j] !== button) siblings[j].classList.remove("selected");
+          });
+        };
+        controls.appendChild(button);
+      })(choices[i][0], choices[i][1]);
+    }
+    var save = el("button", "", "Antwort merken");
+    save.type = "button";
+    save.onclick = function () {
+      saveLearningArtifact(chatId, messageId,
+        ctx.artifactTitle || "Antwort in der Lern-KI",
+        ctx.exportFormat ? ctx.exportFormat : "answer", "", function () {
+        save.textContent = "Gespeichert";
+      });
+    };
+    controls.appendChild(save);
+    ctx.msg.appendChild(controls);
+  }
+  function renderChatList(chats) {
+    var list = $("chatList");
+    list.innerHTML = "";
+    if (!chats.length) {
+      list.appendChild(el("div", "sidebar-empty", "Noch keine gespeicherten Lernchats."));
+      return;
+    }
+    for (var i = 0; i < chats.length; i++) {
+      (function (chat) {
+        var row = el("div", "learn-chat-item" + (Number(currentChatId) === Number(chat.id) ? " active" : ""));
+        var open = el("button", "learn-chat-open", chat.title || "Neuer Lernchat");
+        open.type = "button";
+        open.title = chat.title || "Neuer Lernchat";
+        open.onclick = function () { openLearnChat(chat.id); };
+        var remove = el("button", "learn-chat-delete", "×");
+        remove.type = "button";
+        remove.title = "Lernchat löschen";
+        remove.setAttribute("aria-label", "Lernchat löschen: " + (chat.title || "Neuer Lernchat"));
+        remove.onclick = function (event) {
+          event.stopPropagation();
+          if (!window.confirm("Diesen Lernchat dauerhaft löschen?")) return;
+          apiRequest("DELETE", "/api/lern/chats/" + encodeURIComponent(chat.id), undefined, function (error) {
+            if (error) { setStatus(error, "error"); return; }
+            if (Number(currentChatId) === Number(chat.id)) startNewChat();
+            loadLearnChats();
+          });
+        };
+        row.appendChild(open);
+        row.appendChild(remove);
+        list.appendChild(row);
+      })(chats[i]);
+    }
+  }
+  function loadLearnChats() {
+    apiRequest("GET", "/api/lern/chats", undefined, function (error, data) {
+      if (error) {
+        if (error.indexOf("Nicht angemeldet") >= 0) {
+          $("chatList").innerHTML = "";
+          $("chatList").appendChild(el("div", "sidebar-empty", "Anmelden, um Lernchats zu laden."));
+        } else {
+          $("chatList").innerHTML = "";
+          $("chatList").appendChild(el("div", "sidebar-empty", error));
+        }
+        return;
+      }
+      renderChatList(data.chats || []);
+    });
+  }
+  function closeMobileSidebar() {
+    $("layout").classList.remove("sidebar-open");
+    $("menuBtn").setAttribute("aria-expanded", "false");
+  }
+  function startNewChat() {
+    if (streaming || dictationSession || dictationStarting) return;
+    currentChatId = null;
+    selectedSkillIds = [];
+    renderSkillPicker();
+    currentChatFormat = null;
+    currentChatTitle = "";
+    uploadedFiles = [];
+    renderFileList();
+    $("chat").innerHTML = emptyStateHTML;
+    setEmptyStateVisible(true);
+    setStatus("");
+    closeMobileSidebar();
+    loadLearnChats();
+  }
+  function openLearnChat(chatId) {
+    if (streaming || dictationSession || dictationStarting) return;
+    apiRequest("GET", "/api/lern/chats/" + encodeURIComponent(chatId), undefined, function (error, data) {
+      if (error) { setStatus(error, "error"); return; }
+      currentChatId = data.chat.id;
+      setChatSkillSelection(data.chat.skill_ids);
+      currentChatFormat = null;
+      currentChatTitle = "";
+      $("chat").innerHTML = emptyStateHTML;
+      setEmptyStateVisible(true);
+      uploadedFiles = [];
+      renderFileList();
+      var messages = data.messages || [];
+      for (var i = 0; i < messages.length; i++) {
+        var message = messages[i];
+        var meta = message.meta || {};
+        if (message.role === "user") {
+          addUserMsg(meta.display || message.content || "");
+        } else if (message.role === "assistant") {
+          if (meta.export_format) {
+            currentChatFormat = meta.export_format;
+            currentChatTitle = meta.title || currentChatTitle;
+          }
+          var ctx = addAssistantMsg();
+          ctx.chatId = currentChatId;
+          ctx.messageId = message.id;
+          ctx.artifactTitle = meta.title || currentChatTitle;
+          ctx.exportFormat = meta.export_format || "";
+          ctx.contentText = message.content || "";
+          ctx.reasoningText = message.reasoning || "";
+          if (ctx.reasoningText) {
+            ctx.rBody.textContent = ctx.reasoningText;
+            ctx.reason.style.display = "";
+            ctx.rHead.textContent = "Nachgedacht";
+            ctx.rHead.setAttribute("aria-label", "Nachdenken anzeigen oder ausblenden");
+          }
+          if (meta.export_format) {
+            ctx.content.style.display = "none";
+            addSavedDocumentCard(ctx, meta.title || "Lerndokument", meta.export_format, message.id);
+          } else {
+            ctx.content.innerHTML = renderMD(ctx.contentText);
+          }
+          addInternetSources(ctx, meta.sources, meta.search_errors);
+          addLearningFeedback(ctx, message.id, currentChatId, message.feedback);
+        }
+      }
+      closeMobileSidebar();
+      setStatus("");
+      loadLearnChats();
+      $("chat").scrollTop = $("chat").scrollHeight;
+    });
+  }
+
+  /* Theme */
+  function applyTheme(t) {
+    document.documentElement.setAttribute("data-theme", t);
+    $("iconSun").style.display = t === "dark" ? "" : "none";
+    $("iconMoon").style.display = t === "dark" ? "none" : "";
+  }
+  (function () {
+    var themeKey = "pi_theme";
+    var media = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    function systemTheme() { return media && media.matches ? "dark" : "light"; }
+    function storedTheme() {
+      try {
+        var stored = localStorage.getItem(themeKey);
+        return stored === "dark" || stored === "light" ? stored : "";
+      } catch (e) { return ""; }
+    }
+    applyTheme(storedTheme() || systemTheme());
+    $("themeBtn").onclick = function () {
+      var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      try { localStorage.setItem(themeKey, next); } catch (e) {}
+      applyTheme(next);
+    };
+    if (media) {
+      var onSystemThemeChange = function () {
+        if (!storedTheme()) applyTheme(systemTheme());
+      };
+      if (media.addEventListener) media.addEventListener("change", onSystemThemeChange);
+      else if (media.addListener) media.addListener(onSystemThemeChange);
+    }
+    window.addEventListener("storage", function (event) {
+      if (event.key === themeKey) applyTheme(storedTheme() || systemTheme());
+    });
+  })();
+
+  /* Upload */
+  var fileInput = $("fileInput");
+  var composer = $("composer");
+  $("attachBtn").addEventListener("click", function () {
+    if (!streaming && !dictationSession && !dictationStarting) fileInput.click();
+  });
+  $("dictationBtn").addEventListener("click", function () {
+    if (dictationSession) stopDictation();
+    else if (!dictationStarting) startDictation();
+  });
+  composer.addEventListener("dragover", function (e) {
+    e.preventDefault();
+    composer.classList.add("dragover");
+  });
+  composer.addEventListener("dragleave", function (e) {
+    if (!e.relatedTarget || !composer.contains(e.relatedTarget)) composer.classList.remove("dragover");
+  });
+  composer.addEventListener("drop", function (e) {
+    e.preventDefault();
+    composer.classList.remove("dragover");
+    if (e.dataTransfer && e.dataTransfer.files) {
+      handleFiles(e.dataTransfer.files);
+    }
+  });
+  fileInput.addEventListener("change", function () { handleFiles(fileInput.files); fileInput.value = ""; });
+
+  function handleFiles(fileList) {
+    if (streaming || dictationSession) return;
+    for (var i = 0; i < fileList.length; i++) {
+      uploadedFiles.push(fileList[i]);
+    }
+    renderFileList();
+  }
+  function renderFileList() {
+    var container = $("fileList");
+    container.innerHTML = "";
+    for (var i = 0; i < uploadedFiles.length; i++) {
+      (function (idx) {
+        var f = uploadedFiles[idx];
+        var chip = el("span", "file-chip");
+        var name = el("span", "", f.name);
+        name.title = f.name;
+        chip.appendChild(name);
+        var del = document.createElement("button");
+        del.type = "button";
+        del.textContent = "\u00d7";
+        del.setAttribute("aria-label", "Datei entfernen: " + f.name);
+        del.onclick = function (ev) {
+          ev.stopPropagation();
+          uploadedFiles.splice(idx, 1);
+          renderFileList();
+        };
+        chip.appendChild(del);
+        container.appendChild(chip);
+      })(i);
+    }
+    $("attachHint").textContent = uploadedFiles.length
+      ? uploadedFiles.length + (uploadedFiles.length === 1 ? " Datei ausgewählt" : " Dateien ausgewählt")
+      : "Dateien anhängen";
+  }
+
+  function dictationRequest(path, method, body, contentType) {
+    var headers = {};
+    if (contentType) headers["Content-Type"] = contentType;
+    return fetch(path, { method: method, headers: headers, body: body })
+      .then(function (response) {
+        return response.text().then(function (text) {
+          var data = {};
+          try { data = text ? JSON.parse(text) : {}; } catch (e) {}
+          if (!response.ok) {
+            throw new Error(data.error || ("Diktat-Anfrage fehlgeschlagen (HTTP " + response.status + ")."));
+          }
+          return data;
+        });
+      });
+  }
+
+  function downsampleAudio(input, inputRate) {
+    var ratio = inputRate / 16000;
+    var outputLength = Math.floor(input.length / ratio);
+    if (!outputLength) return new Uint8Array(0);
+    var bytes = new Uint8Array(outputLength * 2);
+    var view = new DataView(bytes.buffer);
+    for (var i = 0; i < outputLength; i++) {
+      var first = Math.floor(i * ratio);
+      var last = Math.min(input.length, Math.max(first + 1, Math.floor((i + 1) * ratio)));
+      var sum = 0;
+      for (var j = first; j < last; j++) sum += input[j];
+      var sample = Math.max(-1, Math.min(1, sum / (last - first)));
+      view.setInt16(i * 2, sample < 0 ? sample * 32768 : sample * 32767, true);
+    }
+    return bytes;
+  }
+
+  function queueDictationAudio(session, bytes) {
+    if (!bytes.length || session.stopping || session.networkError) return;
+    session.pendingAudio.push(bytes);
+    session.pendingBytes += bytes.length;
+    if (session.pendingBytes >= 8000) flushDictationAudio(session);
+  }
+
+  function flushDictationAudio(session) {
+    if (!session.pendingBytes || session.networkError) return;
+    var bytes = new Uint8Array(session.pendingBytes), offset = 0;
+    for (var i = 0; i < session.pendingAudio.length; i++) {
+      bytes.set(session.pendingAudio[i], offset);
+      offset += session.pendingAudio[i].length;
+    }
+    session.pendingAudio = [];
+    session.pendingBytes = 0;
+    session.audioSendChain = session.audioSendChain.then(function () {
+      if (session.networkError) return;
+      return dictationRequest(
+        "/api/lern/dictation/audio/" + encodeURIComponent(session.id),
+        "POST", bytes.buffer, "application/octet-stream"
+      );
+    }).catch(function (error) {
+      session.networkError = error;
+      setStatus(error.message || "Audiodaten konnten nicht übertragen werden.", "error");
+      if (!session.stopping) window.setTimeout(stopDictation, 0);
+    });
+  }
+
+  function updateDictationPreview(session, state) {
+    var text = [state.transcript, state.partial].filter(Boolean).join(" ").trim();
+    $("dictationPreview").textContent = text ? "Live-Transkript: " + text : "Sprich jetzt – das Transkript erscheint hier.";
+    if (state.error) {
+      setStatus(state.error, "error");
+      if (!session.stopping) window.setTimeout(stopDictation, 0);
+    } else if (session.stopping && !state.done) {
+      setStatus("Transkription wird abgeschlossen …", "loading");
+    } else if (!session.stopping) {
+      setStatus("Diktat läuft · zum Beenden erneut auf das Mikrofon tippen.", "loading");
+    }
+  }
+
+  function pollDictation(session) {
+    if (session.polling || !dictationSession || dictationSession !== session) return;
+    session.polling = true;
+    dictationRequest(
+      "/api/lern/dictation/state/" + encodeURIComponent(session.id),
+      "GET"
+    ).then(function (state) {
+      updateDictationPreview(session, state);
+    }).catch(function (error) {
+      if (!session.stopping) {
+        session.networkError = error;
+        setStatus(error.message || "Diktatstatus konnte nicht geladen werden.", "error");
+        window.setTimeout(stopDictation, 0);
+      }
+    }).then(function () {
+      session.polling = false;
+    });
+  }
+
+  function waitForDictation(session) {
+    var deadline = Date.now() + 20000;
+    function check() {
+      return dictationRequest(
+        "/api/lern/dictation/state/" + encodeURIComponent(session.id),
+        "GET"
+      ).then(function (state) {
+        updateDictationPreview(session, state);
+        if (state.done) return state;
+        if (Date.now() >= deadline) {
+          throw new Error("Die Transkription dauert zu lange. Bitte versuche es erneut.");
+        }
+        return new Promise(function (resolve) { window.setTimeout(resolve, 300); }).then(check);
+      });
+    }
+    return check();
+  }
+
+  function resetDictationButton() {
+    var button = $("dictationBtn");
+    button.classList.remove("recording");
+    button.disabled = streaming;
+    button.setAttribute("aria-pressed", "false");
+    button.setAttribute("aria-label", "Diktieren");
+    button.title = "Diktieren";
+  }
+
+  function stopDictation() {
+    var session = dictationSession;
+    if (!session) return Promise.resolve();
+    if (session.stopPromise) return session.stopPromise;
+    session.stopping = true;
+    if (session.flushTimer) window.clearInterval(session.flushTimer);
+    if (session.pollTimer) window.clearInterval(session.pollTimer);
+    if (session.processor) {
+      session.processor.onaudioprocess = null;
+      try { session.processor.disconnect(); } catch (e) {}
+    }
+    if (session.source) {
+      try { session.source.disconnect(); } catch (e) {}
+    }
+    if (session.silentGain) {
+      try { session.silentGain.disconnect(); } catch (e) {}
+    }
+    if (session.stream) {
+      session.stream.getTracks().forEach(function (track) { track.stop(); });
+    }
+    if (session.audioContext && session.audioContext.state !== "closed") {
+      session.audioContext.close().catch(function () {});
+    }
+    flushDictationAudio(session);
+    session.stopPromise = session.audioSendChain.then(function () {
+      return dictationRequest(
+        "/api/lern/dictation/stop/" + encodeURIComponent(session.id), "POST"
+      );
+    }).then(function () {
+      return waitForDictation(session);
+    }).then(function (state) {
+      var input = $("input");
+      if (state.transcript) {
+        if (input.value && !/\s$/.test(input.value)) input.value += "\n";
+        input.value += state.transcript;
+        input.style.height = "auto";
+        input.style.height = Math.min(input.scrollHeight, 180) + "px";
+      }
+      if (state.error) setStatus(state.error, "error");
+      else if (state.transcript) setStatus("Diktat wurde in das Eingabefeld übernommen.");
+      else setStatus("Es wurde kein verständlicher Text erkannt.", "error");
+    }).catch(function (error) {
+      setStatus(error.message || "Diktat konnte nicht abgeschlossen werden.", "error");
+    }).then(function () {
+      dictationSession = null;
+      $("dictationPreview").textContent = "";
+      resetDictationButton();
+    });
+    return session.stopPromise;
+  }
+
+  function startDictation() {
+    if (streaming || dictationStarting || dictationSession) return;
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus("Dein Browser blockiert das Mikrofon über HTTP im LAN. Wenn der Browser auf demselben Gerät wie der Server läuft, öffne die Lernseite über localhost. Bei Zugriff von einem anderen Gerät ist HTTPS mit einem dort vertrauenswürdigen Zertifikat nötig.", "error");
+      return;
+    }
+    var AudioContextType = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextType || !window.MediaStream) {
+      setStatus("Dein Browser unterstützt keine Audioaufnahme für das Diktat.", "error");
+      return;
+    }
+    dictationStarting = true;
+    $("dictationBtn").disabled = true;
+    var stream = null;
+    var sessionId = null;
+    setStatus("Mikrofon wird freigegeben …", "loading");
+    navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    }).then(function (mediaStream) {
+      stream = mediaStream;
+      return dictationRequest("/api/lern/dictation/start", "POST");
+    }).then(function (result) {
+      sessionId = result.session_id;
+      if (!sessionId) throw new Error("Der Diktatserver hat keine Sitzungs-ID zurückgegeben.");
+      var audioContext = new AudioContextType();
+      var processor = audioContext.createScriptProcessor(4096, 1, 1);
+      var source = audioContext.createMediaStreamSource(stream);
+      var silentGain = audioContext.createGain();
+      silentGain.gain.value = 0;
+      var session = {
+        id: result.session_id,
+        stream: stream,
+        audioContext: audioContext,
+        processor: processor,
+        source: source,
+        silentGain: silentGain,
+        pendingAudio: [],
+        pendingBytes: 0,
+        audioSendChain: Promise.resolve(),
+        polling: false,
+        stopping: false,
+        networkError: null,
+        flushTimer: null,
+        pollTimer: null,
+        stopPromise: null
+      };
+      dictationSession = session;
+      dictationStarting = false;
+      processor.onaudioprocess = function (event) {
+        if (!session.stopping) {
+          queueDictationAudio(
+            session,
+            downsampleAudio(event.inputBuffer.getChannelData(0), audioContext.sampleRate)
+          );
+        }
+      };
+      source.connect(processor);
+      processor.connect(silentGain);
+      silentGain.connect(audioContext.destination);
+      var button = $("dictationBtn");
+      button.classList.add("recording");
+      button.disabled = false;
+      button.setAttribute("aria-pressed", "true");
+      button.setAttribute("aria-label", "Diktat beenden");
+      button.title = "Diktat beenden";
+      session.flushTimer = window.setInterval(function () { flushDictationAudio(session); }, 250);
+      session.pollTimer = window.setInterval(function () { pollDictation(session); }, 500);
+      return audioContext.resume();
+    }).then(function () {
+      if (dictationSession) pollDictation(dictationSession);
+    }).catch(function (error) {
+      if (dictationSession) {
+        stopDictation().then(function () {
+          setStatus(error.message || "Mikrofon konnte nicht gestartet werden.", "error");
+        });
+      } else {
+        dictationStarting = false;
+        if (stream) stream.getTracks().forEach(function (track) { track.stop(); });
+        if (sessionId) {
+          dictationRequest(
+            "/api/lern/dictation/stop/" + encodeURIComponent(sessionId), "POST"
+          ).catch(function () {});
+        }
+        resetDictationButton();
+        setStatus(error.message || "Mikrofon konnte nicht gestartet werden.", "error");
+      }
+    });
+  }
+
+  /* Markdown-Renderer (einfach, ES5) */
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function renderMD(src) {
+    src = String(src || "").replace(/\r\n?/g, "\n");
+    var lines = src.split("\n"), html = "", inCode = false, codeBuf = [], codeLang = "", para = [];
+    function flushPara() {
+      if (para.length) {
+        var t = para.join("\n")
+          .replace(/`([^`]+)`/g, "<code>$1</code>")
+          .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+          .replace(/\*([^*\n]+)\*/g, "<em>$1</em>")
+          .replace(/\n/g, "<br>");
+        html += "<p>" + t + "</p>";
+        para = [];
+      }
+    }
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i];
+      var fm = ln.match(/^```(.*)$/);
+      if (fm) {
+        if (!inCode) { flushPara(); inCode = true; codeLang = fm[1].trim(); codeBuf = []; }
+        else { inCode = false; html += "<pre><code>" + esc(codeBuf.join("\n")) + "</code></pre>"; }
+        continue;
+      }
+      if (inCode) { codeBuf.push(ln); continue; }
+      if (/^\s*$/.test(ln)) { flushPara(); continue; }
+      var hm = ln.match(/^(#{1,6})\s+(.*)$/);
+      if (hm) { flushPara(); html += "<h" + hm[1].length + ">" + hm[2] + "</h" + hm[1].length + ">"; continue; }
+      if (/^\|.*\|$/.test(ln)) {
+        flushPara();
+        var rows = [ln]; var j = i + 1;
+        while (j < lines.length && /^\|.*\|$/.test(lines[j])) { rows.push(lines[j]); j++; }
+        i = j - 1;
+        var tableHtml = "<table>";
+        for (var r = 0; r < rows.length; r++) {
+          var cells = rows[r].split("|").slice(1, -1);
+          var tag = r === 0 ? "th" : "td";
+          tableHtml += "<tr>";
+          for (var c = 0; c < cells.length; c++) {
+            tableHtml += "<" + tag + ">" + cells[c].trim() + "</" + tag + ">";
+          }
+          tableHtml += "</tr>";
+        }
+        tableHtml += "</table>";
+        html += tableHtml;
+        continue;
+      }
+      para.push(ln);
+    }
+    flushPara();
+    if (inCode) { html += "<pre><code>" + esc(codeBuf.join("\n")) + "</code></pre>"; }
+    return html;
+  }
+
+  /* Nachrichten */
+  function addUserMsg(text) {
+    var chat = $("chat");
+    setEmptyStateVisible(false);
+    var m = el("div", "msg user", text);
+    chat.appendChild(m);
+    chat.scrollTop = chat.scrollHeight;
+  }
+  function addAssistantMsg() {
+    var chat = $("chat");
+    setEmptyStateVisible(false);
+    var m = el("div", "msg assistant");
+    var reason = el("div", "reasoning");
+    reason.style.display = "none";
+    var rHead = el("div", "reasoning-head", "Denkt nach …");
+    rHead.setAttribute("role", "button");
+    rHead.setAttribute("tabindex", "0");
+    rHead.setAttribute("aria-expanded", "false");
+    var rBody = el("div", "reasoning-body");
+    rBody.style.display = "none";
+    reason.appendChild(rHead);
+    reason.appendChild(rBody);
+    function toggleReasoning() {
+      var expanded = rBody.style.display === "none";
+      rBody.style.display = expanded ? "" : "none";
+      rHead.setAttribute("aria-expanded", String(expanded));
+    }
+    rHead.onclick = toggleReasoning;
+    rHead.onkeydown = function (event) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        toggleReasoning();
+      }
+    };
+    m.appendChild(reason);
+    var content = el("div");
+    m.appendChild(content);
+    chat.appendChild(m);
+    chat.scrollTop = chat.scrollHeight;
+    return { msg: m, reason: reason, rHead: rHead, rBody: rBody, content: content, reasoningText: "", contentText: "" };
+  }
+  function addInternetSources(ctx, sources, errors) {
+    sources = Array.isArray(sources) ? sources : [];
+    errors = Array.isArray(errors) ? errors : [];
+    if (!sources.length && !errors.length) return;
+    var details = el("details", "web-sources");
+    var summary = document.createElement("summary");
+    summary.appendChild(document.createTextNode("Internet-Quellen"));
+    var count = el("span", "web-source-count", String(sources.length));
+    summary.appendChild(count);
+    details.appendChild(summary);
+    var list = el("div", "web-source-list");
+    for (var i = 0; i < sources.length; i++) {
+      var source = sources[i] || {};
+      var url;
+      try { url = new URL(String(source.url || ""), window.location.href); } catch (e) { continue; }
+      if (url.protocol !== "https:" && url.protocol !== "http:") continue;
+      var link = el("a", "web-source");
+      link.href = url.href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.appendChild(el("span", "web-source-title", source.title || url.hostname));
+      var domain = source.domain || url.hostname;
+      if (source.license) domain += " · " + source.license;
+      link.appendChild(el("span", "web-source-domain", domain));
+      var sourceRow = el("div", "web-source-row");
+      sourceRow.appendChild(link);
+      var saveSource = el("button", "web-source-save", "Merken");
+      saveSource.type = "button";
+      saveSource.disabled = !ctx.messageId;
+      saveSource.onclick = (function (currentSource, currentUrl, button) {
+        return function () {
+          if (!ctx.chatId || !ctx.messageId) {
+            setStatus("Die Antwort wird noch gespeichert. Bitte gleich erneut versuchen.", "error");
+            return;
+          }
+          var artifactUrl = currentSource.kind === "image" && currentSource.image_url
+            ? currentSource.image_url : currentUrl.href;
+          var artifactKind = currentSource.kind === "image" ? "image" : "source";
+          saveLearningArtifact(ctx.chatId, ctx.messageId,
+            currentSource.title || currentUrl.hostname, artifactKind, artifactUrl, function () {
+              button.textContent = "Gespeichert";
+            });
+        };
+      })(source, url, saveSource);
+      sourceRow.appendChild(saveSource);
+      list.appendChild(sourceRow);
+    }
+    for (var j = 0; j < errors.length; j++) {
+      list.appendChild(el("div", "web-source-error", errors[j]));
+    }
+    details.appendChild(list);
+    ctx.msg.appendChild(details);
+  }
+  function setStatus(text, state) {
+    var status = $("status");
+    status.textContent = text || "";
+    status.className = text ? (state || "") : "";
+  }
+
+  function requestedExportFormat(text) {
+    var creationIntent = /\b(?:erst(?:elle|ellt|ellen)?|mach(?:e|en)?|schreib(?:e|en)?|generier(?:e|en)?|erzeug(?:e|en)?|bau(?:e|en)?|create|make)\b/i.test(text);
+    if (!creationIntent) return "";
+    if (/\bpdf\b/i.test(text)) return "pdf";
+    if (/\b(?:word(?:[- ](?:dokument|datei))?|docx)\b/i.test(text)) return "docx";
+    return /\b(?:power\s*point|pptx?|präsentation|praesentation|folien)\b/i.test(text) ? "pptx" : "";
+  }
+  function isPresentationRevisionPrompt(text) {
+    return /\b(?:überarbeit(?:e|en)|bearbeit(?:e|en)|änder(?:e|n)|gestalt(?:e|en)|ergänz(?:e|en)|kürz(?:e|en)|erweiter(?:e|n)|design\w*|farb\w*|hintergrund|layout|animation\w*|übergang\w*|folie?n?|moderner|professioneller|übersichtlicher|besser)\b/i.test(text);
+  }
+  function documentTitle(text, format) {
+    var title = String(text || "")
+      .replace(/\b(?:erst(?:elle|ellt|ellen)?|mach(?:e|en)?|schreib(?:e|en)?|generier(?:e|en)?|erzeug(?:e|en)?|bau(?:e|en)?|create|make|bitte|mir|eine?|über|zum?|zur|thema|als|datei|pdf|word(?:[- ](?:dokument|datei))?|docx|power\s*point|pptx?|präsentation|praesentation|folien)\b/gi, " ")
+      .replace(/über/gi, " ")
+      .replace(/\s+/g, " ").trim();
+    var prefix = format === "pdf" ? "PDF" : (format === "docx" ? "Word" : "PowerPoint");
+    return title ? prefix + ": " + title.slice(0, 70) : (format === "pdf" ? "Lern-PDF" : (format === "docx" ? "Lern-Word-Dokument" : "Lern-Präsentation"));
+  }
+  function elapsedText(progress) {
+    var totalSeconds = Math.floor((Date.now() - progress.startedAt) / 1000);
+    var minutes = Math.floor(totalSeconds / 60);
+    var seconds = totalSeconds % 60;
+    return minutes + ":" + (seconds < 10 ? "0" : "") + seconds;
+  }
+  function addDocumentProgress(ctx, title, format) {
+    var label = format === "pdf" ? "PDF" : (format === "docx" ? "Word" : "PowerPoint");
+    var card = el("div", "ppt-card");
+    card.setAttribute("data-step", "0");
+    var head = el("div", "ppt-head");
+    var iconClass = format === "pdf" ? "pdf-file" : (format === "docx" ? "word-file" : "ppt-file");
+    var iconText = format === "pdf" ? "PDF" : (format === "docx" ? "W" : "PPT");
+    head.appendChild(el("div", "ppt-icon " + iconClass, iconText));
+    var meta = el("div", "ppt-meta");
+    meta.appendChild(el("div", "ppt-title", title));
+    var state = el("div", "ppt-state", label + "-Datei wird erstellt · 0:00");
+    meta.appendChild(state);
+    head.appendChild(meta);
+    card.appendChild(head);
+    card.appendChild(el("div", "ppt-track")).appendChild(el("div", "ppt-fill"));
+    var steps = el("div", "ppt-steps");
+    var labels = format === "pdf"
+      ? ["Inhalte werden erstellt", "PDF wird formatiert", "PDF-Datei wird erstellt"]
+      : (format === "docx"
+        ? ["Inhalte werden erstellt", "Word-Dokument wird formatiert", "Word-Datei wird erstellt"]
+        : ["Inhalte werden erstellt", "Folien werden strukturiert", "PowerPoint-Datei wird erstellt"]);
+    var stepNodes = [];
+    for (var i = 0; i < labels.length; i++) {
+      var step = el("div", "ppt-step");
+      step.appendChild(el("span", "ppt-mark"));
+      step.appendChild(el("span", "", labels[i]));
+      steps.appendChild(step);
+      stepNodes.push(step);
+    }
+    card.appendChild(steps);
+    ctx.msg.appendChild(card);
+    $("chat").scrollTop = $("chat").scrollHeight;
+    var progress = {
+      card: card, state: state, steps: stepNodes, format: format,
+      label: label, startedAt: Date.now(), activeStep: 0, finished: false
+    };
+    progress.timer = setInterval(function () {
+      if (!progress.finished) state.textContent = label + "-Datei wird erstellt · " + elapsedText(progress);
+    }, 1000);
+    return progress;
+  }
+  function updateDocumentProgress(progress, activeStep, complete, errorText) {
+    if (!progress) return;
+    progress.card.classList.remove("error");
+    for (var i = 0; i < progress.steps.length; i++) {
+      progress.steps[i].className = "ppt-step" + (i < activeStep || complete ? " done" : (i === activeStep ? " active" : ""));
+    }
+    progress.card.setAttribute("data-step", complete ? "done" : String(activeStep));
+    progress.activeStep = activeStep;
+    if (complete || errorText) {
+      progress.finished = true;
+      clearInterval(progress.timer);
+    }
+    if (errorText) {
+      progress.card.classList.add("error");
+      progress.state.textContent = errorText;
+      progress.card.removeAttribute("data-step");
+    }
+  }
+  function addSavedDocumentCard(ctx, title, format, messageId) {
+    var progress = addDocumentProgress(ctx, title, format);
+    ctx.exportMessageId = messageId || null;
+    updateDocumentProgress(progress, 2, true);
+    progress.state.textContent = "Fertig · Inhalt im Lernchat gespeichert";
+    if (format === "pptx") addPptPreviewButton(progress, ctx, title);
+    var button = el("button", "ppt-download",
+      (format === "pdf" ? "PDF" : (format === "docx" ? "Word-Datei" : "PowerPoint")) + " erneut erstellen");
+    button.type = "button";
+    button.onclick = function () {
+      if (progress.card.contains(button)) progress.card.removeChild(button);
+      progress.startedAt = Date.now();
+      progress.finished = false;
+      progress.timer = setInterval(function () {
+        if (!progress.finished) progress.state.textContent =
+          progress.label + "-Datei wird erstellt · " + elapsedText(progress);
+      }, 1000);
+      exportDocument(ctx, progress, title, format);
+    };
+    progress.card.appendChild(button);
+  }
+  function addPptPreviewButton(progress, ctx, title) {
+    var button = progress.card.querySelector(".ppt-preview-button");
+    if (!button) {
+      button = el("button", "ppt-download ppt-preview-button", "Präsentation ansehen");
+      button.type = "button";
+      progress.card.appendChild(button);
+    }
+    button.onclick = function () { openPptPreview(ctx.contentText, title); };
+  }
+  function parsePptPreviewSlides(content) {
+    var lines = String(content || "").replace(/\r\n?/g, "\n").split("\n");
+    var slides = [];
+    var current = null;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var heading = line.match(/^(#{1,2})\s+(.*)$/);
+      if (heading && (heading[1].length === 2 || /^Folie(?:\s+\d+)?\s*:/i.test(heading[2]))) {
+        if (current) slides.push(current);
+        current = {
+          title: heading[2].replace(/^Folie(?:\s+\d+)?\s*:\s*/i, "").trim(),
+          lines: []
+        };
+      } else if (current) {
+        current.lines.push(line);
+      }
+    }
+    if (current) slides.push(current);
+    if (!slides.length) slides.push({ title: "Präsentation", lines: lines });
+    for (var slideIndex = 0; slideIndex < slides.length; slideIndex++) {
+      slides[slideIndex].body = slides[slideIndex].lines.filter(function (line) {
+        return !/^\s*(?:\*\*\s*)?(?:Design|Layout|Theme|Bild|Notizen?|Sprechernotiz|Übergang|Uebergang)\s*:.*$/i.test(line);
+      }).join("\n").trim();
+      delete slides[slideIndex].lines;
+    }
+    return slides;
+  }
+  var pptPreviewSlides = [];
+  var pptPreviewIndex = 0;
+  function renderPptPreviewSlide() {
+    if (!pptPreviewSlides.length) return;
+    var slide = pptPreviewSlides[pptPreviewIndex];
+    $("pptPreviewCount").textContent = "Folie " + (pptPreviewIndex + 1) + " von " + pptPreviewSlides.length + " · vereinfachte Browseransicht";
+    $("pptPreviewPrevious").disabled = pptPreviewIndex === 0;
+    $("pptPreviewNext").disabled = pptPreviewIndex >= pptPreviewSlides.length - 1;
+    var preview = $("pptPreviewSlide");
+    preview.innerHTML = "";
+    preview.appendChild(el("div", "ppt-preview-kicker", "Lernpräsentation"));
+    preview.appendChild(el("h2", "", slide.title || "Folie"));
+    preview.appendChild(el("div", "ppt-preview-rule"));
+    var body = el("div", "ppt-preview-content");
+    body.innerHTML = renderMD(esc(slide.body || ""));
+    preview.appendChild(body);
+    preview.appendChild(el("div", "ppt-preview-footer", (pptPreviewIndex + 1 < 10 ? "0" : "") + (pptPreviewIndex + 1)));
+  }
+  function openPptPreview(content, title) {
+    pptPreviewSlides = parsePptPreviewSlides(content);
+    pptPreviewIndex = 0;
+    $("pptPreviewTitle").textContent = title || "Folienvorschau";
+    $("pptPreviewModal").hidden = false;
+    renderPptPreviewSlide();
+    $("pptPreviewClose").focus();
+  }
+  function closePptPreview() {
+    $("pptPreviewModal").hidden = true;
+  }
+  $("pptPreviewPrevious").onclick = function () {
+    if (pptPreviewIndex > 0) { pptPreviewIndex--; renderPptPreviewSlide(); }
+  };
+  $("pptPreviewNext").onclick = function () {
+    if (pptPreviewIndex < pptPreviewSlides.length - 1) { pptPreviewIndex++; renderPptPreviewSlide(); }
+  };
+  $("pptPreviewClose").onclick = closePptPreview;
+  $("pptPreviewModal").addEventListener("click", function (event) {
+    if (event.target === this) closePptPreview();
+  });
+  document.addEventListener("keydown", function (event) {
+    if ($("pptPreviewModal").hidden) return;
+    if (event.key === "Escape") closePptPreview();
+    else if (event.key === "ArrowLeft" && pptPreviewIndex > 0) {
+      pptPreviewIndex--;
+      renderPptPreviewSlide();
+    } else if (event.key === "ArrowRight" && pptPreviewIndex < pptPreviewSlides.length - 1) {
+      pptPreviewIndex++;
+      renderPptPreviewSlide();
+    }
+  });
+  function exportDocument(ctx, progress, title, format) {
+    var label = format === "pdf" ? "PDF" : (format === "docx" ? "Word" : "PowerPoint");
+    if (!ctx.contentText.trim()) {
+      updateDocumentProgress(progress, 2, false, "Keine Antwort erhalten – " + label + " konnte nicht erstellt werden.");
+      return;
+    }
+    updateDocumentProgress(progress, 2, false);
+    progress.state.textContent = label + "-Datei wird erstellt · " + elapsedText(progress);
+    setStatus(label + "-Datei wird erstellt …", "loading");
+    var request = new XMLHttpRequest();
+    request.open("POST", "/api/lern/export", true);
+    request.responseType = "blob";
+    request.timeout = 120000;
+    request.onload = function () {
+      if (request.status < 200 || request.status >= 300) {
+        if (request.status === 401) showLoginRequired();
+        var reader = new FileReader();
+        reader.onload = function () {
+          var message = label + "-Erstellung fehlgeschlagen (HTTP " + request.status + ").";
+          try {
+            var errorData = JSON.parse(reader.result);
+            if (errorData.error) message = errorData.error;
+          } catch (e) {}
+          updateDocumentProgress(progress, 2, false, message);
+          setStatus(message, "error");
+        };
+        reader.readAsText(request.response);
+        return;
+      }
+      var url = URL.createObjectURL(request.response);
+      if (format === "pptx") addPptPreviewButton(progress, ctx, title);
+      var link = el("a", "ppt-download", label + " herunterladen");
+      link.href = url;
+      link.download = format === "pdf" ? "pi-lern.pdf" : (format === "docx" ? "pi-lern.docx" : "pi-lern-praesentation.pptx");
+      progress.card.appendChild(link);
+      updateDocumentProgress(progress, 2, true);
+      var countHeader = format === "pdf" ? "X-Page-Count" : (format === "pptx" ? "X-Slide-Count" : null);
+      var itemCount = countHeader ? request.getResponseHeader(countHeader) : null;
+      var itemLabel = format === "pdf" ? (itemCount === "1" ? "Seite" : "Seiten") : (itemCount === "1" ? "Folie" : "Folien");
+      progress.state.textContent = "Fertig" + (itemCount ? " · " + itemCount + " " + itemLabel : "") + " · " + elapsedText(progress);
+      setStatus("");
+      $("chat").scrollTop = $("chat").scrollHeight;
+    };
+    request.onerror = function () {
+      var message = "Verbindung beim " + label + "-Export fehlgeschlagen.";
+      updateDocumentProgress(progress, 2, false, message);
+      setStatus(message, "error");
+    };
+    request.ontimeout = function () {
+      var message = "Zeitüberschreitung beim " + label + "-Export.";
+      updateDocumentProgress(progress, 2, false, message);
+      setStatus(message, "error");
+    };
+    var exportData = {
+      format: format, title: title, content: ctx.contentText,
+      chat_id: currentChatId, message_id: ctx.exportMessageId || null
+    };
+    request.send(JSON.stringify(exportData));
+  }
+
+  /* Senden */
+  function send() {
+    if (streaming || dictationSession || dictationStarting) return;
+    var q = $("input").value.trim();
+    if (!q && !uploadedFiles.length) return;
+    if (!q) q = "Fasse die angehängten Unterlagen verständlich zusammen und erkläre die wichtigsten Punkte.";
+    $("input").value = "";
+    $("input").style.height = "auto";
+    streaming = true;
+    $("sendBtn").disabled = true;
+    $("attachBtn").disabled = true;
+    $("dictationBtn").disabled = true;
+    var shownQuestion = q;
+    if (uploadedFiles.length) {
+      var names = [];
+      for (var f = 0; f < uploadedFiles.length; f++) names.push(uploadedFiles[f].name);
+      shownQuestion += "\n\nDateien: " + names.join(", ");
+    }
+    addUserMsg(shownQuestion);
+    var ctx = addAssistantMsg();
+    var explicitExportFormat = requestedExportFormat(q);
+    var presentationRevision = !explicitExportFormat
+      && currentChatFormat === "pptx"
+      && isPresentationRevisionPrompt(q);
+    var exportFormat = explicitExportFormat || (presentationRevision ? "pptx" : "");
+    var exportTitle = exportFormat
+      ? (presentationRevision && currentChatTitle
+        ? currentChatTitle : documentTitle(q, exportFormat))
+      : "";
+    var exportProgress = exportFormat ? addDocumentProgress(ctx, exportTitle, exportFormat) : null;
+    if (exportProgress) ctx.content.style.display = "none";
+    setStatus("Verbinde mit dem Lernmodell …", "loading");
+
+    var fd = new FormData();
+    for (var i = 0; i < uploadedFiles.length; i++) {
+      fd.append("file", uploadedFiles[i], uploadedFiles[i].name);
+    }
+
+    var uploadDone = function (fileRefs) {
+      setStatus("Verbinde mit dem Lernmodell …", "loading");
+      var xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/lern/ask", true);
+      xhr.setRequestHeader("Content-Type", "application/json");
+      xhr.timeout = 360000;
+      var consumed = 0, pending = "", failed = false, done = false;
+      function handleEvent(block) {
+        var lines = block.split(/\r?\n/), dataLines = [];
+        for (var i = 0; i < lines.length; i++) {
+          if (lines[i].indexOf("data:") === 0) dataLines.push(lines[i].slice(5).replace(/^\s/, ""));
+        }
+        if (!dataLines.length) return;
+        var jsonStr = dataLines.join("\n");
+        if (jsonStr === "[DONE]") return;
+        var obj;
+        try { obj = JSON.parse(jsonStr); } catch (e) {
+          failed = true;
+          setStatus("Ungültige Antwort vom Lernserver erhalten.", "error");
+          if (exportProgress) updateDocumentProgress(exportProgress, 0, false, "Ungültige Antwort vom Lernserver.");
+          return;
+        }
+        if (!obj || typeof obj !== "object") {
+          failed = true;
+          setStatus("Ungültige Antwort vom Lernserver erhalten.", "error");
+          if (exportProgress) updateDocumentProgress(exportProgress, 0, false, "Ungültige Antwort vom Lernserver.");
+          return;
+        }
+        if (obj.type === "delta") {
+          if (obj.r) {
+            ctx.reasoningText += obj.r;
+            ctx.rBody.textContent = ctx.reasoningText;
+            ctx.reason.style.display = "";
+          }
+          if (obj.c) {
+            ctx.contentText += obj.c;
+            if (!exportProgress) ctx.content.innerHTML = renderMD(ctx.contentText);
+            if (exportProgress && exportProgress.activeStep === 0) {
+              updateDocumentProgress(exportProgress, 1, false);
+              exportProgress.state.textContent = exportProgress.label + "-Inhalte werden strukturiert · " + elapsedText(exportProgress);
+            }
+          }
+          if (obj.r || obj.c) {
+            if (exportProgress) {
+              setStatus(exportProgress.label + "-Datei wird erstellt · " + elapsedText(exportProgress), "loading");
+            } else {
+              setStatus("Antwort wird gestreamt …", "loading");
+            }
+          }
+          $("chat").scrollTop = $("chat").scrollHeight;
+        } else if (obj.type === "chat") {
+          currentChatId = obj.chat_id;
+          ctx.chatId = obj.chat_id;
+          ctx.artifactTitle = obj.title || "";
+          ctx.exportFormat = obj.format || "";
+          if (obj.format) {
+            currentChatFormat = obj.format;
+            currentChatTitle = obj.title || currentChatTitle;
+          }
+          loadLearnChats();
+        } else if (obj.type === "status") {
+          if (exportProgress) {
+            exportProgress.state.textContent =
+              (obj.text || (exportProgress.label + "-Datei wird vorbereitet")) +
+              " · " + elapsedText(exportProgress);
+            setStatus(exportProgress.state.textContent, "loading");
+          } else {
+            setStatus(obj.text || "Antwort wird vorbereitet …", "loading");
+          }
+        } else if (obj.type === "sources") {
+          addInternetSources(ctx, obj.sources, obj.errors);
+        } else if (obj.type === "done") {
+          done = true;
+          ctx.exportMessageId = obj.message_id || null;
+          ctx.messageId = obj.message_id || null;
+          var sourceButtons = ctx.msg.querySelectorAll(".web-source-save");
+          for (var sourceIndex = 0; sourceIndex < sourceButtons.length; sourceIndex++) {
+            sourceButtons[sourceIndex].disabled = false;
+          }
+          addLearningFeedback(ctx, ctx.messageId, ctx.chatId || currentChatId);
+          loadLearnChats();
+        } else if (obj.type === "error") {
+          failed = true;
+          setStatus(obj.message || "Die Verbindung zum Modell ist fehlgeschlagen.", "error");
+          if (exportProgress) updateDocumentProgress(exportProgress, 0, false, obj.message || "Dokument konnte nicht erstellt werden.");
+        }
+      }
+      function consumeEvents(finalChunk) {
+        var text = xhr.responseText.slice(consumed);
+        consumed = xhr.responseText.length;
+        pending += text;
+        var events = pending.split(/\r?\n\r?\n/);
+        pending = events.pop();
+        for (var i = 0; i < events.length; i++) handleEvent(events[i]);
+        if (finalChunk && pending.trim()) {
+          handleEvent(pending);
+          pending = "";
+        }
+      }
+      xhr.onprogress = function () { consumeEvents(false); };
+      xhr.onload = function () {
+        if (xhr.status < 200 || xhr.status >= 300) {
+          var message = "Lernanfrage fehlgeschlagen (HTTP " + xhr.status + ").";
+          if (xhr.status === 401) showLoginRequired();
+          try {
+            var errorData = JSON.parse(xhr.responseText);
+            if (errorData.error) message = errorData.error;
+          } catch (e) {}
+          setStatus(message, "error");
+          if (exportProgress) updateDocumentProgress(exportProgress, 0, false, message);
+          finish(true);
+          return;
+        }
+        consumeEvents(true);
+        if (!done && !failed) {
+          var message = "Verbindung beendet, ohne Antwortdaten zu erhalten.";
+          failed = true;
+          setStatus(message, "error");
+          if (exportProgress) updateDocumentProgress(exportProgress, 0, false, message);
+        }
+        finish(Boolean(failed || (done && exportFormat)));
+        if (done && !failed && exportFormat) exportDocument(ctx, exportProgress, exportTitle, exportFormat);
+      };
+      xhr.onerror = function () {
+        var message = "Verbindung zum Lernserver fehlgeschlagen.";
+        setStatus(message, "error");
+        if (exportProgress) updateDocumentProgress(exportProgress, 0, false, message);
+        finish(true);
+      };
+      xhr.ontimeout = function () {
+        var message = "Zeitüberschreitung beim Verbinden mit dem Lernmodell.";
+        setStatus(message, "error");
+        if (exportProgress) updateDocumentProgress(exportProgress, 0, false, message);
+        finish(true);
+      };
+      xhr.send(JSON.stringify({
+        question: q,
+        files: fileRefs,
+        chat_id: currentChatId,
+        export_title: exportTitle || q,
+        export_format: exportFormat,
+        presentation_revision: presentationRevision,
+        skill_ids: selectedSkillIds.slice()
+      }));
+    };
+
+    if (uploadedFiles.length > 0) {
+      var upXhr = new XMLHttpRequest();
+      upXhr.open("POST", "/api/lern/upload", true);
+      upXhr.timeout = 180000;
+      setStatus("Lade " + uploadedFiles.length + (uploadedFiles.length === 1 ? " Datei hoch …" : " Dateien hoch …"), "loading");
+      upXhr.upload.onprogress = function (event) {
+        if (event.lengthComputable) {
+          setStatus("Lade Dateien hoch: " + Math.round(event.loaded / event.total * 100) + "%", "loading");
+        }
+      };
+      upXhr.onload = function () {
+        if (upXhr.status < 200 || upXhr.status >= 300) {
+          if (upXhr.status === 401) showLoginRequired();
+          var message = "Datei-Upload fehlgeschlagen (HTTP " + upXhr.status + ").";
+          try {
+            var errorData = JSON.parse(upXhr.responseText);
+            if (errorData.error) message = errorData.error;
+          } catch (e) {}
+          setStatus(message, "error");
+          if (exportProgress) updateDocumentProgress(exportProgress, 0, false, message);
+          finish(true);
+          return;
+        }
+        var uploadData;
+        try { uploadData = JSON.parse(upXhr.responseText); } catch (e) {
+          var parseMessage = "Ungültige Antwort beim Datei-Upload.";
+          setStatus(parseMessage, "error");
+          if (exportProgress) updateDocumentProgress(exportProgress, 0, false, parseMessage);
+          finish(true);
+          return;
+        }
+        if (!uploadData || !Array.isArray(uploadData.files)) {
+          var refsMessage = "Der Lernserver hat keine Dateiverweise zurückgegeben.";
+          setStatus(refsMessage, "error");
+          if (exportProgress) updateDocumentProgress(exportProgress, 0, false, refsMessage);
+          finish(true);
+          return;
+        }
+        uploadDone(uploadData.files);
+      };
+      upXhr.onerror = function () {
+        var message = "Verbindung beim Datei-Upload fehlgeschlagen.";
+        setStatus(message, "error");
+        if (exportProgress) updateDocumentProgress(exportProgress, 0, false, message);
+        finish(true);
+      };
+      upXhr.ontimeout = function () {
+        var message = "Zeitüberschreitung beim Datei-Upload.";
+        setStatus(message, "error");
+        if (exportProgress) updateDocumentProgress(exportProgress, 0, false, message);
+        finish(true);
+      };
+      upXhr.send(fd);
+    } else {
+      uploadDone([]);
+    }
+
+    function finish(keepStatus) {
+      streaming = false;
+      $("sendBtn").disabled = false;
+      $("attachBtn").disabled = false;
+      resetDictationButton();
+      if (!keepStatus) setStatus("");
+      if (ctx.reasoningText) {
+        ctx.rHead.textContent = "Nachgedacht";
+        ctx.rHead.setAttribute("aria-label", "Nachdenken anzeigen oder ausblenden");
+      }
+      if (!exportProgress && ctx.reasoningText && !ctx.contentText) {
+        ctx.content.innerHTML = "<p class=\"muted\" style=\"color:var(--muted)\">(Keine Antwort erhalten.)</p>";
+      }
+    }
+  }
+
+  $("sendBtn").onclick = send;
+  $("newChatBtn").onclick = startNewChat;
+  $("menuBtn").onclick = function () {
+    var open = $("layout").classList.toggle("sidebar-open");
+    $("menuBtn").setAttribute("aria-expanded", String(open));
+  };
+  $("sidebarBackdrop").onclick = closeMobileSidebar;
+  $("profileBtn").onclick = editProfile;
+  $("skillsBtn").onclick = importSkill;
+  $("skillPickerBtn").onclick = openSkillPicker;
+  $("skillClose").onclick = closeSkillPicker;
+  $("skillDone").onclick = closeSkillPicker;
+  $("skillSearch").addEventListener("input", renderSkillPicker);
+  $("skillModal").onclick = function (event) {
+    if (event.target === $("skillModal")) closeSkillPicker();
+  };
+  $("artifactsBtn").onclick = openArtifacts;
+  $("artifactClose").onclick = function () { $("artifactModal").hidden = true; };
+  $("artifactModal").onclick = function (event) {
+    if (event.target === $("artifactModal")) $("artifactModal").hidden = true;
+  };
+  apiRequest("GET", "/api/me", undefined, function (error, data) {
+    if (error || !data || !data.user) return;
+    me = data.user;
+    loadProfile();
+    loadSkills();
+  });
+  loadLearnChats();
+  var initialChat = new URLSearchParams(window.location.search).get("chat");
+  if (initialChat && /^\d+$/.test(initialChat)) openLearnChat(Number(initialChat));
+  $("input").addEventListener("keydown", function (ev) {
+    if (ev.keyCode === 13 && !ev.shiftKey) {
+      ev.preventDefault();
+      send();
+    }
+  });
+  $("input").addEventListener("input", function () {
+    this.style.height = "auto";
+    this.style.height = Math.min(this.scrollHeight, 150) + "px";
+  });
+})();
+</script>
+</body>
+</html>

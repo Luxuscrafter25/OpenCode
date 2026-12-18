@@ -1,0 +1,5 @@
+config.json
+learn_chats.db
+learn_chats.db-shm
+learn_chats.db-wal
+suche.log

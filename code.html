@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Claude Code – Pi</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#0d0d0c;--bg2:#161514;--panel:#1b1a19;--panel2:#242321;--border:#2c2b29;--text:#e8e6e3;--muted:#98968f;--accent:#d97757;--accent-h:#c4643f;--blue:#7ab7f0;--userbg:#132433;--add:#0e2f4a;--addtx:#8fd0ff;--del:#3a1512;--deltx:#ff9d97}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);overflow:hidden;font-size:14.5px;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit}
+svg{display:inline-block;vertical-align:middle}
+#layout{height:100%;display:flex;min-width:0}
+#sidebar{width:264px;flex:0 0 264px;display:flex;flex-direction:column;background:#191918;border-right:1px solid var(--border);overflow:hidden;transition:width .18s ease,flex-basis .18s ease}
+.side-head{height:58px;display:flex;align-items:center;padding:0 13px;gap:9px;flex-shrink:0}
+.side-brand{display:flex;align-items:center;gap:9px;min-width:0;flex:1;font-size:14px;font-weight:600}
+.side-mark{color:var(--accent);font-size:21px}
+.side-icon{width:30px;height:30px;border:0;border-radius:7px;background:transparent;color:var(--muted);cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.side-icon:hover{background:var(--panel2);color:var(--text)}
+.side-icon svg{width:16px;height:16px}
+#newChatBtn{margin:8px 11px 15px;padding:10px 12px;border:1px solid #3b3936;border-radius:9px;background:transparent;text-align:left;cursor:pointer;font-size:13px;flex-shrink:0}
+#newChatBtn:hover{background:var(--panel2);border-color:#4a4743}
+#newChatBtn .plus{color:var(--accent);font-size:18px;margin-right:8px;vertical-align:-1px}
+.side-section{flex:1;min-height:0;overflow-y:auto;padding:0 8px}
+.side-label{padding:5px 8px 9px;color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+#sessionList{display:flex;flex-direction:column;gap:2px}
+.session-empty{padding:8px;color:#77746e;font-size:12px;line-height:1.5}
+.session-item{width:100%;display:flex;align-items:center;gap:7px;padding:8px;border:0;border-radius:7px;background:transparent;color:#c9c7c2;text-align:left;cursor:pointer;font-size:12.5px;line-height:1.35}
+.session-item:hover{background:#242321}
+.session-item.active{background:#2b2926;color:var(--text)}
+.session-item .session-dot{width:7px;height:7px;border:1px solid #827d74;border-radius:50%;flex-shrink:0}
+.session-item.active .session-dot{background:var(--accent);border-color:var(--accent)}
+.session-item .session-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.side-footer{border-top:1px solid var(--border);padding:11px 14px;color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0}
+#app{flex:1;min-width:0;height:100%;display:flex;flex-direction:column}
+body.sidebar-collapsed #sidebar{width:0;flex-basis:0;border-right:0}
+#errbox{position:fixed;top:0;left:0;right:0;z-index:999;display:none}
+.erritem{background:#b3261e;color:#fff;font:12px/1.5 Menlo,Consolas,monospace;padding:8px 40px 8px 12px;white-space:pre-wrap;position:relative}
+.erritem button{position:absolute;top:4px;right:6px;background:none;border:0;color:#fff;font-size:16px;cursor:pointer;padding:4px 8px}
+#topbar{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--bg)}
+.tbtn{display:flex;align-items:center;gap:7px;background:none;border:1px solid var(--border);border-radius:9px;padding:6px 11px;color:var(--text);font-size:13px;cursor:pointer;max-width:46%}
+.tbtn:hover{background:var(--panel2)}
+.tbtn svg{width:14px;height:14px;color:var(--muted);flex-shrink:0}
+.tbtn .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#logo{color:var(--accent);line-height:0;margin-right:2px}
+#logo svg{width:20px;height:20px}
+#chatTitle{font-size:13px;color:#c9c7c2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:22vw;margin-right:4px}
+#sidebarToggle{border:0;background:transparent;border-radius:7px;width:30px;height:30px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--muted);flex-shrink:0}
+#sidebarToggle:hover{background:var(--panel2);color:var(--text)}
+#sidebarToggle svg{width:17px;height:17px}
+#status{margin-left:auto;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40%}
+.skill-picker-btn{max-width:150px;border:1px solid var(--border);border-radius:9px;background:var(--bg2);color:var(--muted);padding:6px 10px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.skill-picker-btn:hover,.skill-picker-btn.has-skills{border-color:var(--accent);color:var(--text)}
+.skill-modal-backdrop[hidden]{display:none}
+.skill-modal-backdrop{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.68)}
+.skill-modal-card{width:min(560px,100%);max-height:85vh;display:flex;flex-direction:column;padding:18px;border:1px solid var(--border);border-radius:15px;background:var(--panel);box-shadow:0 12px 40px rgba(0,0,0,.4)}
+.skill-modal-head{display:flex;align-items:center;gap:12px}
+.skill-modal-head h2{flex:1;margin:0;font-size:18px}
+.skill-modal-description{color:var(--muted);font-size:13px;line-height:1.5;margin:10px 0}
+.skill-search{width:100%;border:1px solid var(--border);border-radius:9px;background:var(--bg);color:var(--text);padding:10px 12px;font:inherit}
+.skill-list{display:flex;flex-direction:column;gap:7px;max-height:min(56vh,480px);min-height:90px;overflow-y:auto;overscroll-behavior:contain;padding:2px 4px 2px 0;margin-top:10px}
+.skill-option{display:flex;align-items:flex-start;gap:11px;padding:11px 12px;border:1px solid var(--border);border-radius:10px;cursor:pointer}
+.skill-option:hover{background:var(--panel2)}
+.skill-option input{margin:3px 0 0;accent-color:var(--accent);flex:0 0 auto}
+.skill-option-copy{min-width:0}
+.skill-option-name{display:block;font-size:13px;font-weight:600}
+.skill-option-description{display:block;margin-top:3px;color:var(--muted);font-size:12px;line-height:1.4}
+.skill-modal-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;color:var(--muted);font-size:12px}
+.skill-modal-footer button{border:0;border-radius:8px;background:var(--accent);color:#fff;padding:8px 14px;cursor:pointer}
+#scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:18px 16px}
+.inner{max-width:860px;margin:0 auto}
+.msg{margin:14px 0}
+.msg.user{background:var(--userbg);color:var(--blue);padding:10px 14px;border-radius:10px;white-space:pre-wrap;word-wrap:break-word;line-height:1.5}
+.msg.ai{line-height:1.65;word-wrap:break-word}
+.msg.ai .stream-content{white-space:pre-wrap;word-wrap:break-word}
+.stream-caret{display:inline-block;width:2px;height:1.08em;margin-left:2px;background:var(--accent);vertical-align:-.15em;animation:streamCaretBlink .9s steps(1,end) infinite}
+@keyframes streamCaretBlink{0%,55%{opacity:1}56%,100%{opacity:0}}
+.msg.ai p{margin:8px 0}
+.msg.ai h1,.msg.ai h2,.msg.ai h3{margin:14px 0 6px;line-height:1.3}
+.msg.ai ul,.msg.ai ol{margin:8px 0;padding-left:22px}
+.msg.ai li{margin:3px 0}
+.msg.ai a{color:var(--blue)}
+.msg.ai code{background:var(--bg2);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-size:.88em;font-family:Menlo,Consolas,monospace}
+.gedanken{border-left:2px solid #3a3937;margin:8px 0;padding:2px 0 2px 12px;color:var(--muted)}
+.g-head{cursor:pointer;font-size:13px;display:flex;align-items:center;-webkit-user-select:none;user-select:none}
+.g-head .chev{margin-right:7px;transition:transform .15s;line-height:0}
+.g-head .chev svg{width:12px;height:12px}
+.g-head.open .chev{transform:rotate(90deg)}
+.g-body{white-space:pre-wrap;word-wrap:break-word;font-size:12.5px;margin-top:6px;max-height:260px;overflow:auto;-webkit-overflow-scrolling:touch;display:none}
+.tgroup{margin:10px 0}
+.t-head{cursor:pointer;color:var(--muted);font-size:13px;display:flex;align-items:center;-webkit-user-select:none;user-select:none}
+.t-head:hover{color:var(--text)}
+.t-head .chev{margin-right:7px;transition:transform .15s;line-height:0}
+.t-head .chev svg{width:12px;height:12px}
+.t-head.open .chev{transform:rotate(90deg)}
+.t-body{margin:6px 0 0 5px;border-left:1px solid var(--border);padding-left:12px;display:none}
+.t-item{margin:8px 0}
+.t-kind{font-size:12px;color:var(--muted);margin-bottom:4px}
+.t-cmd{background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font:12px/1.5 Menlo,Consolas,monospace;color:var(--text);white-space:pre-wrap;word-wrap:break-word;margin:0}
+.t-out{background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font:12px/1.5 Menlo,Consolas,monospace;color:var(--muted);white-space:pre-wrap;word-wrap:break-word;margin:6px 0 0;max-height:240px;overflow:auto}
+.t-out.bad{color:var(--deltx)}
+.codeblock{border:1px solid var(--border);border-radius:10px;margin:10px 0;overflow:hidden;background:var(--bg2)}
+.cb-head{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;color:var(--muted);font-size:12px;border-bottom:1px solid var(--border)}
+.cb-copy{background:none;border:0;color:var(--muted);cursor:pointer;font-size:12px;padding:2px 6px;border-radius:6px}
+.cb-copy:hover{background:var(--panel2);color:var(--text)}
+pre.cb-body{margin:0;padding:10px;font:12.5px/1.55 Menlo,Consolas,monospace;overflow-x:auto;color:var(--text);white-space:pre}
+.diff{font:12.5px/1.55 Menlo,Consolas,monospace;margin:10px 0;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.df-head{padding:6px 10px;color:var(--muted);font-size:12px;background:var(--bg2);border-bottom:1px solid var(--border)}
+.df-line{padding:1px 10px;white-space:pre-wrap;word-wrap:break-word}
+.df-add{background:var(--add);color:var(--addtx)}
+.df-del{background:var(--del);color:var(--deltx)}
+.df-ctx{color:var(--muted)}
+.perm{border:1px solid #6a4a2f;background:#241a10;border-radius:10px;padding:10px 12px;margin:10px 0;font-size:13px}
+.perm .pt{color:#e8c39a;font-weight:600;margin-bottom:4px}
+.perm pre{margin:6px 0 0;font:12px/1.5 Menlo,Consolas,monospace;color:var(--muted);white-space:pre-wrap;word-wrap:break-word}
+.perm button{margin-right:8px;margin-top:10px;padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);color:var(--text);cursor:pointer;font-size:13px}
+.perm button.ok{background:var(--accent);border-color:var(--accent);color:#fff}
+#composer{padding:12px 16px 16px;border-top:1px solid var(--border);background:var(--bg)}
+.cwrap{max-width:860px;margin:0 auto}
+#input{width:100%;background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;color:var(--text);font:inherit;font-size:15px;resize:none;outline:none;max-height:180px;display:block;line-height:1.5}
+#input:focus{border-color:#3d3c3a}
+.crow{display:flex;align-items:center;margin-top:8px}
+.chint{color:var(--muted);font-size:12px}
+#sendBtn{margin-left:auto;width:34px;height:34px;border-radius:50%;background:var(--accent);color:#fff;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+#sendBtn:hover{background:var(--accent-h)}
+#sendBtn svg{width:16px;height:16px}
+#sendBtn.stopping{background:var(--panel2);color:var(--text)}
+.panel{position:fixed;display:none;background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.55);z-index:60;width:270px;max-width:92vw;max-height:70vh;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px}
+.p-head{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:12px;padding:8px 10px 6px}
+.kbds span{display:inline-block;border:1px solid var(--border);border-radius:5px;padding:1px 5px;font-size:10px;color:var(--muted);background:var(--bg2);margin-left:4px}
+.p-item{display:flex;align-items:center;padding:8px 10px;border-radius:8px;font-size:13.5px;cursor:pointer}
+.p-item:hover{background:var(--panel2)}
+.p-item.sel{background:var(--panel2)}
+.p-item .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.p-item .ck{width:18px;line-height:0;color:var(--text);flex-shrink:0}
+.p-item .ck svg{width:15px;height:15px}
+.p-item .ix{width:16px;text-align:right;color:var(--muted);font-size:12px;flex-shrink:0}
+.p-item.dis{opacity:.45;cursor:default}
+.p-item.dis:hover{background:none}
+.p-sub{font-size:11.5px;color:var(--muted);margin-top:1px}
+.p-sep{border-top:1px solid var(--border);margin:6px 4px}
+@media (max-width:760px){#sidebar{position:fixed;z-index:120;left:0;top:0;bottom:0;width:min(280px,86vw);flex-basis:0;transform:translateX(-105%);box-shadow:none;transition:transform .18s ease}body.sidebar-open #sidebar{transform:translateX(0);box-shadow:12px 0 36px rgba(0,0,0,.4)}body.sidebar-open:after{content:"";position:fixed;inset:0;background:rgba(0,0,0,.52);z-index:110}body.sidebar-collapsed #sidebar{width:min(280px,86vw);flex-basis:0}#chatTitle{display:none}}
+@media (max-width:600px){#scroll{padding:12px 10px}#topbar{padding:8px 10px}#status{display:none}.tbtn{padding:6px 8px}.tbtn .lbl{max-width:95px}}
+</style>
+</head>
+<body>
+<div id="errbox"></div>
+<div id="layout">
+<aside id="sidebar">
+  <div class="side-head">
+    <div class="side-brand"><span class="side-mark">✳</span><span>Claude Code</span></div>
+    <button id="sidebarCollapse" class="side-icon" type="button" title="Seitenleiste schließen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+  </div>
+  <button id="newChatBtn" type="button"><span class="plus">+</span>Neue Sitzung</button>
+  <div class="side-section">
+    <div class="side-label">Sitzungen</div>
+    <div id="sessionList"><div class="session-empty">Gespeicherte Sitzungen werden geladen …</div></div>
+  </div>
+  <div class="side-footer" id="workspaceLabel">Lokal gespeichert</div>
+</aside>
+<main id="app">
+<div id="topbar">
+  <button id="sidebarToggle" type="button" title="Seitenleiste öffnen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+  <span id="logo"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5c.5 0 .9.3 1 .8l1.2 5.2 4.6-2.6c.4-.2.9-.2 1.2.2.3.3.4.8.1 1.2l-2.6 4.5 5.2 1.2c.5.1.8.5.8 1s-.3.9-.8 1l-5.2 1.2 2.6 4.5c.2.4.2.9-.1 1.2-.3.3-.8.4-1.2.2l-4.6-2.6-1.2 5.2c-.1.5-.5.8-1 .8s-.9-.3-1-.8l-1.2-5.2-4.6 2.6c-.4.2-.9.1-1.2-.2-.3-.3-.4-.8-.1-1.2l2.6-4.5-5.2-1.2c-.5-.1-.8-.5-.8-1s.3-.9.8-1l5.2-1.2-2.6-4.5c-.2-.4-.2-.9.1-1.2.3-.3.8-.4 1.2-.2l4.6 2.6 1.2-5.2c.1-.5.5-.8 1-.8z"/></svg></span>
+  <span id="chatTitle">Neue Sitzung</span>
+  <button id="modelBtn" class="tbtn" type="button"><span class="lbl">Modell</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+  <button id="modeBtn" class="tbtn" type="button"><span class="lbl">Änderungen akzeptieren</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+  <button id="skillPickerBtn" class="skill-picker-btn" type="button" aria-haspopup="dialog" aria-controls="skillModal"><span id="skillPickerLabel">Skills · 0</span></button>
+  <button id="skillImportBtn" class="tbtn" type="button" title="Öffentlichen GitHub-Skill importieren"><span class="lbl">Skill +</span></button>
+  <span id="status"></span>
+</div>
+<div id="scroll"><div class="inner" id="msgs"></div></div>
+<div id="composer"><div class="cwrap">
+  <textarea id="input" rows="1" placeholder="Beschreibe eine Aufgabe … Claude Code nutzt Werkzeuge auf deinem Pi."></textarea>
+  <div class="crow">
+    <span class="chint" id="hint">Aufwand: Extra hoch · Verzeichnis: code_workspace</span>
+    <button id="sendBtn" type="button" title="Senden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></button>
+  </div>
+</div></div>
+</main>
+<div id="skillModal" class="skill-modal-backdrop" hidden>
+  <section class="skill-modal-card" role="dialog" aria-modal="true" aria-labelledby="skillModalTitle">
+    <div class="skill-modal-head"><h2 id="skillModalTitle">Skills für diesen Chat</h2><button id="skillClose" class="tbtn" type="button">Schließen</button></div>
+    <p class="skill-modal-description">Aktiviere einen oder mehrere Skills. Die Auswahl wird für diese Sitzung gespeichert und bei jeder Aufgabe an die KI mitgegeben.</p>
+    <input id="skillSearch" class="skill-search" type="search" placeholder="Skills durchsuchen …" aria-label="Skills durchsuchen">
+    <div id="skillList" class="skill-list" role="group" aria-label="Verfügbare Skills"></div>
+    <div class="skill-modal-footer"><span id="skillCount">0 Skills aktiv</span><button id="skillDone" type="button">Fertig</button></div>
+  </section>
+</div>
+</div>
+<div id="modelPanel" class="panel"></div>
+<div id="modePanel" class="panel"></div>
+
+<script>
+(function () {
+  "use strict";
+  window.onerror = function (msg, src, line, col) {
+    showErr(String(msg) + "  @ " + (line || 0) + ":" + (col || 0));
+    return false;
+  };
+  function showErr(t) {
+    var box = document.getElementById("errbox");
+    box.style.display = "block";
+    while (box.childNodes.length >= 5) { box.removeChild(box.firstChild); }
+    var item = document.createElement("div");
+    item.className = "erritem";
+    item.appendChild(document.createTextNode("JS-Fehler: " + t));
+    var b = document.createElement("button");
+    b.type = "button";
+    b.appendChild(document.createTextNode("\u00d7"));
+    b.onclick = function () { box.removeChild(item); if (!box.childNodes.length) { box.style.display = "none"; } };
+    item.appendChild(b);
+    box.appendChild(item);
+  }
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) { n.className = cls; }
+    if (text !== undefined) { n.textContent = text; }
+    return n;
+  }
+  var CHEV = '<span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>';
+  var CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
+  var LS = {
+    get: function (k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { window.localStorage.setItem(k, v); } catch (e) {} },
+    remove: function (k) { try { window.localStorage.removeItem(k); } catch (e) {} }
+  };
+  function xhr(method, url, data, cb) {
+    var x = new XMLHttpRequest();
+    x.open(method, url, true);
+    x.timeout = 60000;
+    if (data !== null && data !== undefined) { x.setRequestHeader("Content-Type", "application/json"); }
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) { return; }
+      var body = null;
+      try { body = JSON.parse(x.responseText); } catch (e) {}
+      if (x.status >= 200 && x.status < 300) { cb(null, body); }
+      else { cb((body && body.error) || ("HTTP " + x.status), body); }
+    };
+    x.onerror = function () { cb("Netzwerkfehler"); };
+    x.ontimeout = function () { cb("Zeitüberschreitung"); };
+    x.send(data !== null && data !== undefined ? JSON.stringify(data) : null);
+  }
+
+  var EFFORTS = [["low", "Niedrig"], ["medium", "Mittel"], ["high", "Hoch"], ["xhigh", "Extra hoch"], ["max", "Max"]];
+  var MODES = [["ask", "Um Erlaubnis fragen"], ["accept", "Änderungen akzeptieren"], ["plan", "Planmodus"]];
+  var skillCatalog = [];
+  var state = {
+    model: LS.get("cc_model"),
+    effort: LS.get("cc_effort") || "xhigh",
+    mode: LS.get("cc_mode") || "accept",
+    models: [],
+    chats: [],
+    chatId: LS.get("cc_chat_id"),
+    skillIds: [],
+    historyLoading: true,
+    loadSeq: 0,
+    userId: null,
+    newSessionChosen: false,
+    workspace: "code_workspace",
+    streaming: false,
+    es: null,
+    streamId: null,
+    finishStream: null
+  };
+
+  /* Markdown (kompakt, ES5) */
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+  function inline(s) {
+    var codes = [];
+    s = s.replace(/`([^`\n]+)`/g, function (m, c) { codes.push(c); return "\u0001" + (codes.length - 1) + "\u0001"; });
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
+    s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    s = s.replace(/\u0001(\d+)\u0001/g, function (m, i) { return "<code>" + codes[parseInt(i, 10)] + "</code>"; });
+    return s;
+  }
+  function renderMD(src) {
+    src = String(src || "").replace(/\r\n?/g, "\n").replace(/\u0001/g, "");
+    var lines = src.split("\n"), html = "", para = [], inCode = false, lang = "", buf = [];
+    function flush() { if (para.length) { html += "<p>" + inline(para.join("\n")).replace(/\n/g, "<br>") + "</p>"; para = []; } }
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i];
+      var fm = ln.match(/^```(.*)$/);
+      if (fm) {
+        if (!inCode) { flush(); inCode = true; lang = fm[1].trim(); buf = []; }
+        else {
+          inCode = false;
+          html += '<div class="codeblock"><div class="cb-head"><span>' + esc(lang || "code") +
+            '</span><button type="button" class="cb-copy">Kopieren</button></div><pre class="cb-body">' +
+            esc(buf.join("\n")) + "</pre></div>";
+        }
+        continue;
+      }
+      if (inCode) { buf.push(ln); continue; }
+      if (/^\s*$/.test(ln)) { flush(); continue; }
+      var hm = ln.match(/^(#{1,6})\s+(.*)$/);
+      if (hm) { flush(); html += "<h" + hm[1].length + ">" + inline(hm[2]) + "</h" + hm[1].length + ">"; continue; }
+      var lm = ln.match(/^\s*([-*+]|\d+[.)])\s+(.*)$/);
+      if (lm) { flush(); html += "<li>" + inline(lm[2]) + "</li>"; continue; }
+      para.push(ln);
+    }
+    flush();
+    if (inCode) { html += '<div class="codeblock"><div class="cb-head"><span>' + esc(lang || "code") + '</span></div><pre class="cb-body">' + esc(buf.join("\n")) + "</pre></div>"; }
+    return html;
+  }
+  function bindCopies(root) {
+    var btns = root.querySelectorAll(".cb-copy");
+    for (var i = 0; i < btns.length; i++) {
+      (function (btn) {
+        btn.onclick = function () {
+          var pre = btn.parentNode.parentNode.getElementsByTagName("pre")[0];
+          if (!pre) { return; }
+          var ta = document.createElement("textarea");
+          ta.value = pre.textContent;
+          ta.readOnly = true;
+          ta.style.position = "fixed";
+          ta.style.left = "-9999px";
+          document.body.appendChild(ta);
+          ta.focus(); ta.select();
+          var ok = false;
+          try { ok = document.execCommand("copy"); } catch (e) {}
+          document.body.removeChild(ta);
+          var old = btn.textContent;
+          btn.textContent = ok ? "Kopiert!" : "Fehler";
+          window.setTimeout(function () { btn.textContent = old; }, 1400);
+        };
+      })(btns[i]);
+    }
+  }
+  function nearBottom() { var s = $("scroll"); return s.scrollHeight - s.scrollTop - s.clientHeight < 90; }
+  function toBottom() { var s = $("scroll"); s.scrollTop = s.scrollHeight; }
+
+  /* Blöcke */
+  function addUser(text) {
+    var m = el("div", "msg user", text);
+    $("msgs").appendChild(m);
+    toBottom();
+  }
+  function newAI() {
+    var m = el("div", "msg ai");
+    var g = el("div", "gedanken");
+    g.style.display = "none";
+    var gh = el("div", "g-head");
+    gh.innerHTML = CHEV + "<span>Gedanken</span>";
+    var gb = el("div", "g-body");
+    gh.onclick = function () {
+      var open = gb.style.display !== "none";
+      gb.style.display = open ? "none" : "block";
+      gh.className = open ? "g-head" : "g-head open";
+    };
+    g.appendChild(gh); g.appendChild(gb);
+    var body = el("div", "stream-content");
+    var liveText = document.createTextNode("");
+    body.appendChild(liveText);
+    body.appendChild(el("span", "stream-caret"));
+    m.appendChild(g); m.appendChild(body);
+    $("msgs").appendChild(m);
+    toBottom();
+    return { msg: m, g: g, gb: gb, body: body, liveText: liveText, text: "", reason: "" };
+  }
+  function newToolGroup(summary) {
+    var wrap = el("div", "tgroup");
+    var head = el("div", "t-head");
+    head.innerHTML = CHEV + "<span></span>";
+    head.getElementsByTagName("span")[0].textContent = summary;
+    var body = el("div", "t-body");
+    head.onclick = function () {
+      var open = body.style.display !== "none";
+      body.style.display = open ? "none" : "block";
+      head.className = open ? "t-head" : "t-head open";
+    };
+    wrap.appendChild(head); wrap.appendChild(body);
+    $("msgs").appendChild(wrap);
+    toBottom();
+    return { wrap: wrap, head: head, body: body };
+  }
+  function toolItem(group, kindLabel, cmdText) {
+    var item = el("div", "t-item");
+    item.appendChild(el("div", "t-kind", kindLabel));
+    if (cmdText) { item.appendChild(el("pre", "t-cmd", cmdText)); }
+    group.body.appendChild(item);
+    return item;
+  }
+  function outBox(item, text, bad) {
+    var pre = el("pre", "t-out" + (bad ? " bad" : ""), text);
+    item.appendChild(pre);
+    return pre;
+  }
+  function diffBox(parent, path, lines) {
+    var d = el("div", "diff");
+    d.appendChild(el("div", "df-head", path));
+    for (var i = 0; i < lines.length; i++) {
+      var op = lines[i][0], s = lines[i][1];
+      var cls = op === "+" ? "df-add" : (op === "-" ? "df-del" : "df-ctx");
+      d.appendChild(el("div", "df-line " + cls, (op === " " ? "  " : op + " ") + s));
+    }
+    parent.appendChild(d);
+  }
+  function finalizeAI(ai) {
+    ai.body.className = "";
+    ai.body.innerHTML = renderMD(ai.text);
+    bindCopies(ai.body);
+  }
+  function renderStoredAssistant(message) {
+    var ai = newAI();
+    var curGroup = null;
+    var events = message.events || [];
+    if (!events.length && (message.content || message.reasoning)) {
+      events = [{ type: "delta", c: message.content || "", r: message.reasoning || "" }];
+    }
+    for (var i = 0; i < events.length; i++) {
+      var d = events[i];
+      if (d.type === "delta") {
+        if (d.r) { ai.reason += d.r; ai.g.style.display = ""; ai.gb.textContent = ai.reason; }
+        if (d.c) { ai.text += d.c; ai.liveText.appendData(d.c); }
+      } else if (d.type === "toolgroup") {
+        curGroup = newToolGroup(d.summary);
+      } else if (d.type === "tool") {
+        if (!curGroup) { curGroup = newToolGroup(d.summary || "Werkzeug"); }
+        curGroup._last = toolItem(curGroup, d.kindLabel, d.detail || null);
+      } else if (d.type === "tool_out" && curGroup && curGroup._last) {
+        outBox(curGroup._last, d.text, d.bad);
+      } else if (d.type === "tool_diff") {
+        diffBox((curGroup && curGroup._last) ? curGroup._last : ai.body, d.path, d.lines || []);
+      } else if (d.type === "error") {
+        ai.text += (ai.text ? "\n\n" : "") + "Fehler: " + (d.message || "Unbekannter Fehler");
+      }
+    }
+    finalizeAI(ai);
+  }
+  function permBox(pid, kindLabel, detail, cb) {
+    var p = el("div", "perm");
+    p.appendChild(el("div", "pt", "Berechtigung erforderlich: " + kindLabel));
+    if (detail) { p.appendChild(el("pre", "", detail)); }
+    var ok = el("button", "ok", "Ausführen");
+    var no = el("button", "", "Ablehnen");
+    ok.onclick = function () { cb(true); p.removeChild(ok); p.removeChild(no); p.appendChild(el("div", "", "→ Erlaubt.")); };
+    no.onclick = function () { cb(false); p.removeChild(ok); p.removeChild(no); p.appendChild(el("div", "", "→ Abgelehnt.")); };
+    p.appendChild(ok); p.appendChild(no);
+    $("msgs").appendChild(p);
+    toBottom();
+  }
+
+  /* Picker */
+  function kbdChips(arr) {
+    var s = '<span class="kbds">';
+    for (var i = 0; i < arr.length; i++) { s += "<span>" + arr[i] + "</span>"; }
+    return s + "</span>";
+  }
+  function buildModelPanel() {
+    var p = $("modelPanel");
+    p.innerHTML = "";
+    var h = el("div", "p-head");
+    h.innerHTML = "<span>Modelle</span>" + kbdChips(["\u21e7", "\u2318", "I"]);
+    p.appendChild(h);
+    var shown = state.models.length ? state.models : [];
+    for (var i = 0; i < shown.length && i < 6; i++) {
+      (function (m, idx) {
+        var item = el("div", "p-item" + (m.id === state.model ? " sel" : ""));
+        var nm = el("span", "nm", m.name);
+        var ck = el("span", "ck");
+        if (m.id === state.model) { ck.innerHTML = CHECK; }
+        var ix = el("span", "ix", String(idx + 1));
+        item.appendChild(nm); item.appendChild(ck); item.appendChild(ix);
+        item.onclick = function () {
+          state.model = m.id;
+          LS.set("cc_model", m.id);
+          updateLabels();
+          buildModelPanel();
+          $("modelPanel").style.display = "none";
+        };
+        p.appendChild(item);
+      })(shown[i], i);
+    }
+    if (!shown.length) { p.appendChild(el("div", "p-item dis", "Modelle werden geprüft …")); }
+    p.appendChild(el("div", "p-sep"));
+    var h2 = el("div", "p-head");
+    h2.innerHTML = "<span>Aufwand</span>" + kbdChips(["\u21e7", "\u2318", "E"]);
+    p.appendChild(h2);
+    for (var j = 0; j < EFFORTS.length; j++) {
+      (function (e2) {
+        var item = el("div", "p-item" + (e2[0] === state.effort ? " sel" : ""));
+        var nm = el("span", "nm", e2[1]);
+        var ck = el("span", "ck");
+        if (e2[0] === state.effort) { ck.innerHTML = CHECK; }
+        item.appendChild(nm); item.appendChild(ck);
+        item.onclick = function () {
+          state.effort = e2[0];
+          LS.set("cc_effort", e2[0]);
+          updateLabels();
+          buildModelPanel();
+        };
+        p.appendChild(item);
+      })(EFFORTS[j]);
+    }
+  }
+  function buildModePanel() {
+    var p = $("modePanel");
+    p.innerHTML = "";
+    var h = el("div", "p-head");
+    h.innerHTML = "<span>Modus</span>" + kbdChips(["\u21e7", "\u2318", "M"]);
+    p.appendChild(h);
+    for (var i = 0; i < MODES.length; i++) {
+      (function (m) {
+        var item = el("div", "p-item" + (m[0] === state.mode ? " sel" : ""));
+        var nm = el("span", "nm", m[1]);
+        var ck = el("span", "ck");
+        if (m[0] === state.mode) { ck.innerHTML = CHECK; }
+        var ix = el("span", "ix", String(i + 1));
+        item.appendChild(nm); item.appendChild(ck); item.appendChild(ix);
+        item.onclick = function () {
+          state.mode = m[0];
+          LS.set("cc_mode", m[0]);
+          updateLabels();
+          buildModePanel();
+          $("modePanel").style.display = "none";
+        };
+        p.appendChild(item);
+      })(MODES[i]);
+    }
+    p.appendChild(el("div", "p-sep"));
+    var dis1 = el("div", "p-item dis");
+    var t1 = el("div", "mi-txt");
+    t1.appendChild(el("div", "nm", "Berechtigungen umgehen"));
+    t1.appendChild(el("div", "p-sub", "In den Claude Code-Einstellungen aktivieren"));
+    dis1.appendChild(t1);
+    p.appendChild(dis1);
+    var dis2 = el("div", "p-item dis");
+    var t2 = el("div", "mi-txt");
+    t2.appendChild(el("div", "nm", "Auto-Modus"));
+    t2.appendChild(el("div", "p-sub", "In den Claude Code-Einstellungen aktivieren"));
+    dis2.appendChild(t2);
+    p.appendChild(dis2);
+  }
+  function place(panel, btn) {
+    panel.style.display = "block";
+    var r = btn.getBoundingClientRect();
+    var left = Math.max(8, Math.min(r.left, window.innerWidth - panel.offsetWidth - 8));
+    panel.style.left = left + "px";
+    panel.style.top = (r.bottom + 8) + "px";
+  }
+  function updateLabels() {
+    var mn = null;
+    for (var i = 0; i < state.models.length; i++) { if (state.models[i].id === state.model) { mn = state.models[i].name; } }
+    $("modelBtn").getElementsByTagName("span")[0].textContent = mn || "Modell";
+    var ml = "";
+    for (var j = 0; j < MODES.length; j++) { if (MODES[j][0] === state.mode) { ml = MODES[j][1]; } }
+    $("modeBtn").getElementsByTagName("span")[0].textContent = ml;
+    var elab = "";
+    for (var k = 0; k < EFFORTS.length; k++) { if (EFFORTS[k][0] === state.effort) { elab = EFFORTS[k][1]; } }
+    $("hint").textContent = "Aufwand: " + elab + " · Modus: " + ml + " · " + state.workspace;
+    $("workspaceLabel").textContent = "Lokal gespeichert · " + state.workspace;
+  }
+
+  /* Stream */
+  function setStatus(t) { $("status").textContent = t || ""; }
+  function setSend(stop) {
+    $("sendBtn").className = stop ? "stopping" : "";
+    $("sendBtn").title = stop ? "Stoppen" : "Senden";
+  }
+  function send() {
+    if (state.streaming) { stop(); return; }
+    if (state.historyLoading) { setStatus("Chatverlauf wird geladen …"); return; }
+    var text = $("input").value.replace(/^\s+|\s+$/g, "");
+    if (!text) { return; }
+    if (!state.model) { setStatus("Modelle werden noch geprüft …"); return; }
+    var isNewChat = !state.chatId;
+    $("input").value = "";
+    autosize();
+    state.streaming = true;
+    setSend(true);
+    addUser(text);
+    var ai = newAI();
+    var curGroup = null;
+    state.finishStream = finish;
+    xhr("POST", "/api/code/send", {
+      text: text, model: state.model, effort: state.effort, mode: state.mode,
+      chat_id: state.chatId, skill_ids: state.skillIds.slice()
+    }, function (err, data) {
+      if (err) {
+        state.streaming = false; state.finishStream = null; setSend(false); setStatus(err);
+        ai.body.innerHTML = '<p style="color:var(--deltx)">' + esc(err) + "</p>";
+        return;
+      }
+      state.chatId = data.chat_id;
+      LS.set("cc_chat_id", state.chatId);
+      if (isNewChat) { $("chatTitle").textContent = chatTitleFor(text); }
+      refreshChatList();
+      state.streamId = data.stream_id;
+      openES(data.stream_id);
+    });
+    function openES(sid) {
+      var es = new EventSource("/api/code/stream?id=" + encodeURIComponent(sid));
+      state.es = es;
+      es.onmessage = function (ev) {
+        var d = null;
+        try { d = JSON.parse(ev.data); } catch (e) { return; }
+        handle(d);
+      };
+      es.onerror = function () {
+        if (state.streaming) { finish(); }
+      };
+    }
+    function handle(d) {
+      if (d.type === "status") { setStatus(d.text); return; }
+      if (d.type === "delta") {
+        if (d.r) {
+          ai.reason += d.r;
+          ai.g.style.display = "";
+          ai.gb.textContent = ai.reason;
+          ai.gb.scrollTop = ai.gb.scrollHeight;
+        }
+        if (d.c) {
+          ai.text += d.c;
+          ai.liveText.appendData(d.c);
+        }
+        if (nearBottom()) { toBottom(); }
+        return;
+      }
+      if (d.type === "toolgroup") {
+        curGroup = newToolGroup(d.summary);
+        return;
+      }
+      if (d.type === "tool") {
+        if (!curGroup) { curGroup = newToolGroup(d.summary || "Werkzeug"); }
+        curGroup._last = toolItem(curGroup, d.kindLabel, d.detail || null);
+        return;
+      }
+      if (d.type === "tool_out") {
+        if (curGroup && curGroup._last) { outBox(curGroup._last, d.text, d.bad); toBottom(); }
+        return;
+      }
+      if (d.type === "tool_diff") {
+        var host = (curGroup && curGroup._last) ? curGroup._last : ai.body;
+        diffBox(host, d.path, d.lines);
+        toBottom();
+        return;
+      }
+      if (d.type === "perm") {
+        permBox(d.id, d.kindLabel, d.detail, function (allow) {
+          xhr("POST", "/api/code/approve", { id: d.id, allow: allow }, function () {});
+        });
+        return;
+      }
+      if (d.type === "done") { finish(); return; }
+      if (d.type === "error") {
+        ai.text += (ai.text ? "\n\n" : "") + "Fehler: " + (d.message || "Fehler");
+        finish();
+        return;
+      }
+    }
+    function finish() {
+      if (!state.streaming) { return; }
+      state.streaming = false;
+      state.finishStream = null;
+      if (state.es) { try { state.es.close(); } catch (e) {} state.es = null; }
+      finalizeAI(ai);
+      setSend(false);
+      setStatus("");
+      refreshChatList();
+      toBottom();
+    }
+  }
+  function stop() {
+    if (!state.streaming) { return; }
+    xhr("POST", "/api/code/stop", { id: state.streamId }, function () {});
+    window.setTimeout(function () {
+      if (state.streaming && state.es && state.finishStream) { state.finishStream(); }
+    }, 4000);
+  }
+  function autosize() {
+    var t = $("input");
+    t.style.height = "auto";
+    t.style.height = Math.min(t.scrollHeight, 180) + "px";
+  }
+
+  function chatTitleFor(text) {
+    var title = String(text || "").replace(/\s+/g, " ");
+    return title.length > 55 ? title.substring(0, 52) + "..." : (title || "Neue Sitzung");
+  }
+  function renderChatList() {
+    var list = $("sessionList");
+    list.innerHTML = "";
+    if (!state.chats.length) {
+      list.appendChild(el("div", "session-empty", "Noch keine gespeicherten Sitzungen."));
+      return;
+    }
+    for (var i = 0; i < state.chats.length; i++) {
+      (function (chat) {
+        var item = el("button", "session-item" + (chat.id === state.chatId ? " active" : ""));
+        item.type = "button";
+        item.title = chat.title;
+        item.appendChild(el("span", "session-dot"));
+        item.appendChild(el("span", "session-title", chat.title));
+        item.onclick = function () { loadChat(chat.id); };
+        list.appendChild(item);
+      })(state.chats[i]);
+    }
+  }
+  function refreshChatList(done) {
+    xhr("GET", "/api/code/chats", null, function (err, data) {
+      if (err) {
+        $("sessionList").innerHTML = "";
+        $("sessionList").appendChild(el("div", "session-empty", "Sitzungen konnten nicht geladen werden."));
+        if (done) { done(err); }
+        return;
+      }
+      state.chats = (data && data.chats) || [];
+      if (data && data.dir) { state.workspace = data.dir; }
+      renderChatList();
+      updateLabels();
+      if (done) { done(null); }
+    });
+  }
+  function loadChat(chatId) {
+    if (state.streaming) { setStatus("Bitte warte, bis die aktuelle Aufgabe beendet ist."); return; }
+    var seq = ++state.loadSeq;
+    state.historyLoading = true;
+    setStatus("Sitzung wird geladen …");
+    xhr("GET", "/api/code/chat?id=" + encodeURIComponent(chatId), null, function (err, data) {
+      if (seq !== state.loadSeq) { return; }
+      if (err) {
+        state.historyLoading = false;
+        setStatus(err);
+        return;
+      }
+      state.chatId = data.chat.id;
+      state.skillIds = Array.isArray(data.chat.skill_ids) ? data.chat.skill_ids.slice() : [];
+      state.newSessionChosen = false;
+      LS.set("cc_chat_id", state.chatId);
+      $("chatTitle").textContent = data.chat.title;
+      state.model = data.chat.model || state.model;
+      state.effort = data.chat.effort || state.effort;
+      state.mode = data.chat.mode || state.mode;
+      LS.set("cc_model", state.model);
+      LS.set("cc_effort", state.effort);
+      LS.set("cc_mode", state.mode);
+      $("msgs").innerHTML = "";
+      for (var i = 0; i < data.messages.length; i++) {
+        var message = data.messages[i];
+        if (message.role === "user") { addUser(message.content); }
+        else if (message.role === "assistant") { renderStoredAssistant(message); }
+      }
+      state.historyLoading = false;
+      setStatus("");
+      renderSkillPicker();
+      updateLabels();
+      buildModelPanel();
+      buildModePanel();
+      renderChatList();
+      toBottom();
+      closeSidebarOnMobile();
+    });
+  }
+  function loadSkills(userId) {
+    xhr("GET", "/api/user/skills?surface=code", null, function (err, data) {
+      if (err || !data) { setStatus(err || "Skills konnten nicht geladen werden."); return; }
+      skillCatalog = data.skills || [];
+      var available = {};
+      for (var i = 0; i < skillCatalog.length; i++) available[skillCatalog[i].id] = true;
+      var previous = state.skillIds.length;
+      state.skillIds = state.skillIds.filter(function (id) { return available[id]; });
+      renderSkillPicker();
+      if (state.skillIds.length !== previous) saveChatSkillSelection();
+    });
+  }
+  function updateSkillPickerButton() {
+    var button = $("skillPickerBtn");
+    $("skillPickerLabel").textContent = "Skills · " + state.skillIds.length;
+    button.className = "skill-picker-btn" + (state.skillIds.length ? " has-skills" : "");
+    $("skillCount").textContent = state.skillIds.length
+      + (state.skillIds.length === 1 ? " Skill aktiv" : " Skills aktiv");
+  }
+  function renderSkillPicker() {
+    var list = $("skillList");
+    var query = $("skillSearch").value.toLowerCase().replace(/^\s+|\s+$/g, "");
+    list.innerHTML = "";
+    var shown = 0;
+    for (var i = 0; i < skillCatalog.length; i++) {
+      var skill = skillCatalog[i];
+      var labelText = (skill.name + " " + (skill.description || "")).toLowerCase();
+      if (query && labelText.indexOf(query) < 0) continue;
+      shown++;
+      var row = el("label", "skill-option");
+      var checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = state.skillIds.indexOf(skill.id) >= 0;
+      checkbox.onchange = (function (item, input) {
+        return function () {
+          var next = state.skillIds.slice();
+          var position = next.indexOf(item.id);
+          if (input.checked && position < 0) {
+            var chars = Number(item.instruction_chars) || 0;
+            for (var j = 0; j < next.length; j++) {
+              for (var k = 0; k < skillCatalog.length; k++) {
+                if (skillCatalog[k].id === next[j]) chars += Number(skillCatalog[k].instruction_chars) || 0;
+              }
+            }
+            if (chars > 65536) {
+              input.checked = false;
+              setStatus("Die ausgewählten Skills dürfen zusammen höchstens 64 KB Anweisungen enthalten.");
+              return;
+            }
+            next.push(item.id);
+          } else if (!input.checked && position >= 0) {
+            next.splice(position, 1);
+          }
+          state.skillIds = next;
+          renderSkillPicker();
+        };
+      })(skill, checkbox);
+      var copy = el("span", "skill-option-copy");
+      copy.appendChild(el("span", "skill-option-name", skill.name));
+      if (skill.description) copy.appendChild(el("span", "skill-option-description", skill.description));
+      row.appendChild(checkbox);
+      row.appendChild(copy);
+      list.appendChild(row);
+    }
+    if (!shown) list.appendChild(el("div", "session-empty", skillCatalog.length
+      ? "Keine passenden Skills gefunden." : "Für diesen Bereich sind keine Skills verfügbar."));
+    updateSkillPickerButton();
+  }
+  function saveChatSkillSelection() {
+    if (!state.chatId) return;
+    var chatId = state.chatId;
+    xhr("POST", "/api/code/chat/skills",
+      { chat_id: chatId, skill_ids: state.skillIds.slice() }, function (err) {
+        if (err) { setStatus(err); return; }
+      });
+  }
+  function openSkillPicker() {
+    $("skillSearch").value = "";
+    renderSkillPicker();
+    $("skillModal").hidden = false;
+    $("skillSearch").focus();
+  }
+  function closeSkillPicker() {
+    $("skillModal").hidden = true;
+    saveChatSkillSelection();
+  }
+  function importSkill() {
+    var repo = window.prompt("Öffentlicher GitHub-Link zu einem Repository mit SKILL.md:");
+    if (!repo) return;
+    function submit(path) {
+      xhr("POST", "/api/user/skills/import", { github_url: repo, skill_path: path || "" }, function (err, data) {
+        if (err) {
+          var message = data && data.error ? data.error : err;
+          var choices = message.match(/Mehrere Skills gefunden\. Bitte einen Pfad auswählen: (.+)/);
+          if (choices) {
+            var selected = window.prompt("Mehrere SKILL.md-Dateien gefunden. Bitte Pfad eingeben:\n" + choices[1]);
+            if (selected) submit(selected.trim());
+            return;
+          }
+          setStatus(message);
+          return;
+        }
+        var skillId = "user:" + data.skill.id;
+        if (state.skillIds.indexOf(skillId) < 0) state.skillIds.push(skillId);
+        loadSkills(state.userId);
+        closeSkillPicker();
+        setStatus(data.message || "Skill importiert.");
+      });
+    }
+    submit("");
+  }
+  function loadChatHistory() {
+    var restoreId = state.chatId;
+    refreshChatList(function (err) {
+      state.historyLoading = false;
+      if (err || !restoreId || state.newSessionChosen) { return; }
+      var found = false;
+      for (var i = 0; i < state.chats.length; i++) {
+        if (state.chats[i].id === restoreId) { found = true; break; }
+      }
+      if (found) { loadChat(restoreId); }
+      else { state.chatId = null; LS.remove("cc_chat_id"); }
+    });
+  }
+  function newChat() {
+    if (state.streaming) { setStatus("Bitte stoppe zuerst die aktuelle Aufgabe."); return; }
+    state.loadSeq++;
+    state.chatId = null;
+    state.skillIds = [];
+    renderSkillPicker();
+    state.historyLoading = false;
+    state.newSessionChosen = true;
+    LS.remove("cc_chat_id");
+    $("msgs").innerHTML = "";
+    $("chatTitle").textContent = "Neue Sitzung";
+    setStatus("");
+    renderChatList();
+    closeSidebarOnMobile();
+    $("input").focus();
+  }
+  function closeSidebarOnMobile() {
+    if (window.innerWidth <= 760) { document.body.classList.remove("sidebar-open"); }
+  }
+  function toggleSidebar() {
+    if (window.innerWidth <= 760) {
+      document.body.classList.toggle("sidebar-open");
+      return;
+    }
+    var collapsed = document.body.classList.toggle("sidebar-collapsed");
+    LS.set("cc_sidebar", collapsed ? "1" : "0");
+  }
+
+  function init() {
+    if (LS.get("cc_sidebar") === "1" && window.innerWidth > 760) {
+      document.body.classList.add("sidebar-collapsed");
+    }
+    $("sidebarToggle").onclick = toggleSidebar;
+    $("sidebarCollapse").onclick = toggleSidebar;
+    $("newChatBtn").onclick = newChat;
+    window.addEventListener("resize", function () {
+      if (window.innerWidth > 760) { document.body.classList.remove("sidebar-open"); }
+    });
+    $("modelBtn").onclick = function () {
+      var p = $("modelPanel");
+      if (p.style.display === "block") { p.style.display = "none"; return; }
+      $("modePanel").style.display = "none";
+      buildModelPanel();
+      place(p, $("modelBtn"));
+    };
+    $("modeBtn").onclick = function () {
+      var p = $("modePanel");
+      if (p.style.display === "block") { p.style.display = "none"; return; }
+      $("modelPanel").style.display = "none";
+      buildModePanel();
+      place(p, $("modeBtn"));
+    };
+    document.addEventListener("click", function (ev) {
+      var t = ev.target;
+      var mp = $("modelPanel"), dp = $("modePanel");
+      if (window.innerWidth <= 760 && document.body.classList.contains("sidebar-open") &&
+          !$("sidebar").contains(t) && !$("sidebarToggle").contains(t)) {
+        closeSidebarOnMobile();
+      }
+      if (mp.style.display === "block" && !mp.contains(t) && !$("modelBtn").contains(t)) { mp.style.display = "none"; }
+      if (dp.style.display === "block" && !dp.contains(t) && !$("modeBtn").contains(t)) { dp.style.display = "none"; }
+    });
+    $("sendBtn").onclick = send;
+    $("skillImportBtn").onclick = importSkill;
+    $("skillPickerBtn").onclick = openSkillPicker;
+    $("skillClose").onclick = closeSkillPicker;
+    $("skillDone").onclick = closeSkillPicker;
+    $("skillSearch").addEventListener("input", renderSkillPicker);
+    $("skillModal").onclick = function (event) {
+      if (event.target === $("skillModal")) closeSkillPicker();
+    };
+    $("input").addEventListener("input", autosize);
+    $("input").addEventListener("keydown", function (ev) {
+      if (ev.keyCode === 13 && !ev.shiftKey) { ev.preventDefault(); send(); }
+    });
+    xhr("GET", "/api/code/me", null, function (authError, authData) {
+      if (authError || !authData || !authData.user) {
+        state.historyLoading = false;
+        $("workspaceLabel").textContent = "Bitte zuerst im Pi Chat anmelden.";
+        var login = el("a", "", " Zum Pi Chat");
+        login.href = window.location.protocol + "//" + window.location.hostname + ":8000/";
+        login.style.color = "var(--blue)";
+        $("workspaceLabel").appendChild(login);
+        setStatus("Anmeldung erforderlich.");
+        return;
+      }
+      state.userId = authData.user.id;
+      loadSkills(authData.user.id);
+      loadModelsAndHistory();
+    });
+    function loadModelsAndHistory() {
+    xhr("GET", "/api/code/models", null, function (err, data) {
+      if (!err && data && data.models) {
+        state.models = data.models;
+        if (!state.model) { state.model = data.default || (data.models[0] && data.models[0].id); }
+        var found = false;
+        for (var i = 0; i < state.models.length; i++) { if (state.models[i].id === state.model) { found = true; } }
+        if (!found && state.models.length) { state.model = data.default || state.models[0].id; }
+        if (data.dir) { state.workspace = data.dir; }
+      }
+      updateLabels();
+      buildModelPanel();
+      buildModePanel();
+      if (!err && data && data.status === "pending") {
+        window.setTimeout(function () { xhr("GET", "/api/code/models", null, function (e2, d2) {
+          if (!e2 && d2 && d2.models) { state.models = d2.models; if (!state.model) { state.model = d2.default; } updateLabels(); buildModelPanel(); }
+        }); }, 4000);
+      }
+    });
+    updateLabels();
+    loadChatHistory();
+    }
+  }
+  try { init(); } catch (e) { showErr((e && e.message) ? e.message : String(e)); }
+})();
+</script>
+</body>
+</html>

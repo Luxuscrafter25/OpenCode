@@ -1,0 +1,1914 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>Pi Chat</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#FAF9F5;--bg2:#F0EEE6;--card:#FFFFFF;--border:#E5E1D8;--text:#2A2620;--muted:#8A857A;--accent:#D97757;--accent-h:#C4643F;--bubble:#F0EEE6;--code-bg:#F5F3EC;--sidebar:#F4F2EA;--danger:#B3261E;--shadow:0 2px 14px rgba(60,50,30,.08)}
+[data-theme="dark"]{--bg:#000000;--bg2:#101010;--card:#111111;--border:#292929;--text:#F2F2F2;--muted:#A0A0A0;--accent:#D97757;--accent-h:#E08A6C;--bubble:#171717;--code-bg:#090909;--sidebar:#080808;--danger:#E57368;--shadow:0 2px 14px rgba(0,0,0,.7)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);overflow:hidden;font-size:15px;-webkit-tap-highlight-color:transparent;display:flex;flex-direction:column}
+button{font:inherit;color:inherit}
+.serif{font-family:Georgia,"Times New Roman",serif;font-weight:400}
+.spacer{flex:1}
+.muted{color:var(--muted)}
+#errbox{position:fixed;top:0;left:0;right:0;z-index:999;display:none}
+.erritem{background:#B3261E;color:#fff;font:12px/1.5 Menlo,Consolas,monospace;padding:8px 40px 8px 12px;white-space:pre-wrap;word-wrap:break-word;border-bottom:1px solid rgba(255,255,255,.4);position:relative}
+.erritem button{position:absolute;top:4px;right:6px;background:none;border:0;color:#fff;font-size:16px;cursor:pointer;padding:4px 8px}
+#banner{display:none;background:#FBE9E2;color:#8A3B22;padding:8px 16px;font-size:13px;text-align:center;border-bottom:1px solid #EAC9BC;position:relative;z-index:5}
+#banner button{background:none;border:1px solid #C97B5E;color:#8A3B22;border-radius:8px;padding:3px 10px;margin-left:8px;cursor:pointer;font-size:12px}
+[data-theme="dark"] #banner{background:#28150F;color:#FFD2C3;border-color:#5A3024}
+[data-theme="dark"] #banner button{border-color:#A85B43;color:#FFD2C3}
+.iconbtn{background:none;border:0;color:var(--muted);cursor:pointer;padding:8px;border-radius:9px;line-height:0}
+.iconbtn:hover{background:var(--bg2);color:var(--text)}
+.iconbtn svg{width:20px;height:20px}
+svg{display:inline-block;vertical-align:middle}
+#authView{display:none;flex:1;min-height:0;align-items:center;justify-content:center;padding:20px;overflow-y:auto}
+.auth-card{width:100%;max-width:380px;background:var(--card);border:1px solid var(--border);border-radius:20px;padding:32px 28px;box-shadow:var(--shadow);text-align:center}
+.auth-star{color:var(--accent);margin-bottom:10px}
+.auth-star svg{width:36px;height:36px}
+.auth-card h1{margin:0 0 6px;font-size:30px}
+.auth-sub{color:var(--muted);font-size:13.5px;margin:0 0 20px}
+.auth-tabs{display:flex;border:1px solid var(--border);border-radius:11px;overflow:hidden;margin-bottom:16px}
+.auth-tabs button{flex:1;background:none;border:0;padding:9px 0;cursor:pointer;color:var(--muted);font-size:14px}
+.auth-tabs button.active{background:var(--bg2);color:var(--text);font-weight:600}
+#authForm input{width:100%;padding:12px 14px;margin-bottom:10px;border:1px solid var(--border);border-radius:11px;background:var(--bg);color:var(--text);font-size:16px;outline:none}
+#authForm input:focus{border-color:var(--accent)}
+#authError{color:var(--danger);font-size:13px;min-height:18px;margin:2px 0 8px;text-align:left}
+#authSubmit{width:100%;padding:12px 0;background:var(--accent);color:#fff;border:0;border-radius:11px;font-size:15px;font-weight:600;cursor:pointer}
+#authSubmit:hover{background:var(--accent-h)}
+#authSubmit:disabled{opacity:.5}
+#appView{display:none;flex:1;min-height:0}
+#sidebar{width:280px;min-width:280px;background:var(--sidebar);border-right:1px solid var(--border);display:flex;flex-direction:column;height:100%}
+.sb-head{display:flex;align-items:center;padding:16px 16px 8px}
+.sb-logo{color:var(--accent);line-height:0;margin-right:8px}
+.sb-logo svg{width:22px;height:22px}
+.sb-title{font-size:20px;flex:1}
+.sb-close{display:none}
+#newChatBtn{display:flex;align-items:center;margin:8px 12px;padding:10px 12px;background:none;border:0;border-radius:10px;color:var(--accent);font-weight:600;font-size:14.5px;cursor:pointer;text-align:left}
+#newChatBtn:hover{background:var(--bg2)}
+#newChatBtn svg{width:17px;height:17px;margin-right:9px}
+.artifact-nav{margin:0 12px 8px;padding:8px 12px;background:none;border:1px solid var(--border);border-radius:9px;color:var(--muted);font-size:13px;text-align:left;cursor:pointer}
+.artifact-nav:hover{border-color:var(--accent);color:var(--text)}
+#chatList{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:4px 0 10px}
+.ci{display:flex;align-items:center;padding:9px 10px;margin:1px 8px;border-radius:9px;cursor:pointer}
+.ci:hover{background:var(--bg2)}
+.ci.active{background:var(--bg2)}
+.ci-title{flex:1;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ci-del{background:none;border:0;color:var(--muted);cursor:pointer;padding:5px;border-radius:6px;line-height:0;opacity:.55}
+.ci-del:hover{color:var(--danger);opacity:1}
+.ci-del svg{width:14px;height:14px}
+.ci-empty{color:var(--muted);font-size:13px;padding:12px 18px}
+.sb-bottom{display:flex;align-items:center;border-top:1px solid var(--border);padding:12px 14px}
+#avatar{width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center;margin-right:10px;flex-shrink:0}
+#userName{flex:1;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#userName{background:none;border:0;color:var(--text);cursor:pointer;text-align:left;padding:5px 0}
+#userName:hover{color:var(--accent)}
+.skill-picker-btn{border:1px solid var(--border);border-radius:16px;background:var(--card);color:var(--muted);padding:6px 10px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+.skill-picker-btn:hover,.skill-picker-btn.has-skills{border-color:var(--accent);color:var(--text)}
+.skill-modal-card{width:min(560px,100%);max-height:85vh;display:flex;flex-direction:column}
+.skill-modal-description{color:var(--muted);font-size:13px;line-height:1.5;margin:10px 0}
+.skill-search{width:100%;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);padding:10px 12px;font:inherit}
+.skill-list{display:flex;flex-direction:column;gap:7px;max-height:min(56vh,480px);min-height:90px;overflow-y:auto;overscroll-behavior:contain;padding:2px 4px 2px 0}
+.skill-option{display:flex;align-items:flex-start;gap:11px;padding:11px 12px;border:1px solid var(--border);border-radius:11px;cursor:pointer}
+.skill-option:hover{background:var(--bg2)}
+.skill-option input{margin:3px 0 0;accent-color:var(--accent);flex:0 0 auto}
+.skill-option-copy{min-width:0}
+.skill-option-name{display:block;font-size:13px;font-weight:600}
+.skill-option-description{display:block;margin-top:3px;color:var(--muted);font-size:12px;line-height:1.4}
+.skill-modal-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;color:var(--muted);font-size:12px}
+.skill-modal-footer button{border:0;border-radius:9px;background:var(--accent);color:#fff;padding:8px 14px;cursor:pointer}
+.modal-backdrop[hidden]{display:none}
+.modal-backdrop{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.68)}
+.modal-card{width:min(560px,100%);max-height:85vh;overflow:auto;padding:18px;border:1px solid var(--border);border-radius:16px;background:var(--card);box-shadow:var(--shadow)}
+.modal-head{display:flex;align-items:center;gap:12px}
+.modal-head h2{flex:1;margin:0;font-size:18px}
+.artifact-row{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)}
+.artifact-row a{flex:1;min-width:0;color:var(--text);text-decoration:none}
+.artifact-row a:hover{color:var(--accent)}
+.artifact-sub{display:block;color:var(--muted);font-size:12px;margin-top:3px}
+.artifact-delete{border:0;background:none;color:var(--muted);cursor:pointer;padding:6px}
+#backdrop{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.35);z-index:39}
+#main{flex:1;display:flex;flex-direction:column;min-width:0;height:100%;position:relative}
+#topbar{display:flex;align-items:center;padding:8px 12px;min-height:54px}
+#menuBtn{display:none;margin-right:4px}
+#modelBtn{display:flex;align-items:center;background:none;border:0;padding:8px 12px;border-radius:10px;cursor:pointer;font-size:15px;font-weight:600;color:var(--text);max-width:70%}
+#modelBtn:hover{background:var(--bg2)}
+#modelBtn svg{width:16px;height:16px;margin-left:6px;color:var(--muted)}
+#modelBtnName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 16px}
+.inner{max-width:760px;margin:0 auto;min-height:100%;display:flex;flex-direction:column}
+#emptyState{text-align:center;padding-top:16vh;padding-bottom:24px}
+.empty-star{color:var(--accent);margin-bottom:14px}
+.empty-star svg{width:44px;height:44px}
+#greeting{font-size:30px;margin:0;color:var(--text)}
+#messages{padding-bottom:8px}
+.msg{margin:16px 0}
+.msg.user{display:flex;flex-direction:column;align-items:flex-end}
+.bubble{background:var(--bubble);padding:10px 16px;border-radius:18px;max-width:85%;white-space:pre-wrap;word-wrap:break-word;line-height:1.5}
+.msg-status{color:var(--muted);font-size:12.5px;margin:4px 0}
+.msg-error{color:var(--danger);font-size:13.5px;margin:6px 0;white-space:pre-wrap;word-wrap:break-word}
+.reasoning{border-left:3px solid var(--border);margin:4px 0 12px;padding:2px 0 2px 12px}
+.reasoning-head{cursor:pointer;font-size:13px;color:var(--muted);display:flex;align-items:center;padding:4px 0;-webkit-user-select:none;user-select:none}
+.reasoning-head svg{width:14px;height:14px;margin-right:6px;transition:transform .15s}
+.reasoning-head.open svg{transform:rotate(180deg)}
+.reasoning-body{white-space:pre-wrap;word-wrap:break-word;font-size:13px;color:var(--muted);margin:4px 0 6px;max-height:280px;overflow-y:auto;-webkit-overflow-scrolling:touch;line-height:1.55}
+.md{line-height:1.65;word-wrap:break-word;overflow-wrap:break-word}
+.md.streaming{white-space:pre-wrap;overflow-wrap:anywhere}
+.stream-run{white-space:inherit}
+.stream-char{animation:streamCharIn 100ms ease-out backwards}
+.stream-caret{display:inline-block;width:2px;height:1.12em;margin-left:.12em;background:var(--accent);vertical-align:-.16em;animation:streamCaretBlink 900ms steps(1,end) infinite}
+@keyframes streamCharIn{from{opacity:.3}to{opacity:1}}
+@keyframes streamCaretBlink{0%,55%{opacity:1}56%,100%{opacity:0}}
+.md p{margin:8px 0}
+.md h1,.md h2,.md h3,.md h4,.md h5,.md h6{margin:16px 0 8px;line-height:1.3}
+.md h1{font-size:22px}.md h2{font-size:19px}.md h3{font-size:16.5px}
+.md ul,.md ol{margin:8px 0;padding-left:24px}
+.md li{margin:3px 0}
+.md blockquote{margin:8px 0;padding:4px 14px;border-left:3px solid var(--border);color:var(--muted)}
+.md hr{border:0;border-top:1px solid var(--border);margin:14px 0}
+.md a{color:var(--accent)}
+.md code{background:var(--code-bg);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-size:.88em;font-family:Menlo,Consolas,"Courier New",monospace}
+.codeblock{border:1px solid var(--border);border-radius:11px;margin:10px 0;overflow:hidden}
+.cb-head{display:flex;align-items:center;justify-content:space-between;background:var(--bg2);padding:6px 12px;font-size:12px;color:var(--muted)}
+.cb-copy{background:none;border:0;color:var(--muted);cursor:pointer;font-size:12px;padding:3px 8px;border-radius:6px}
+.cb-copy:hover{background:var(--border);color:var(--text)}
+.codeblock pre{margin:0;padding:12px;overflow-x:auto;-webkit-overflow-scrolling:touch;background:var(--code-bg)}
+.codeblock pre code{background:none;border:0;padding:0;font-size:13px;line-height:1.5;display:block;white-space:pre}
+.msg-foot{margin-top:8px;display:flex;align-items:center}
+.copybtn{display:flex;align-items:center;background:none;border:0;color:var(--muted);cursor:pointer;font-size:12.5px;padding:5px 8px;border-radius:7px}
+.copybtn:hover{background:var(--bg2);color:var(--text)}
+.copybtn svg{width:14px;height:14px;margin-right:5px}
+.exportbtn{background:none;border:0;border-radius:7px;color:var(--muted);cursor:pointer;font-size:12px;padding:5px 7px}
+.exportbtn:hover{background:var(--bg2);color:var(--text)}
+.exportbtn:disabled{opacity:.55;cursor:default}
+.stats{color:var(--muted);font-size:12px;margin-left:8px}
+#composerWrap{padding:8px 16px 12px;background:var(--bg)}
+.composer{max-width:760px;margin:0 auto;background:var(--card);border:1px solid var(--border);border-radius:22px;box-shadow:var(--shadow);padding:12px 14px 8px}
+.composer.dragover{border-color:var(--accent)}
+#fileList{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+#fileList:empty{display:none}
+.file-chip{display:inline-flex;align-items:center;gap:7px;max-width:100%;padding:4px 8px 4px 10px;border:1px solid var(--border);border-radius:9px;background:var(--bg2);font-size:12px;color:var(--muted)}
+.file-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-chip button{width:20px;height:20px;border:0;border-radius:50%;background:none;color:var(--muted);cursor:pointer;padding:0;flex-shrink:0}
+.file-chip button:hover{background:var(--border);color:var(--danger)}
+.user-images{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:6px}
+.user-images img{width:112px;height:112px;object-fit:cover;border-radius:9px;border:1px solid var(--border)}
+#input{width:100%;border:0;outline:0;resize:none;background:transparent;color:var(--text);font:inherit;font-size:16px;line-height:1.5;max-height:180px;padding:0;margin:0;display:block}
+.composer-row{display:flex;align-items:center;margin-top:8px}
+#attachBtn{width:34px;height:34px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;flex-shrink:0;margin-right:8px}
+#attachBtn:hover{background:var(--bg2);color:var(--text)}
+#attachBtn:disabled{opacity:.5;cursor:default}
+#attachBtn svg{width:17px;height:17px}
+#dictationBtn{width:34px;height:34px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;flex-shrink:0;margin-right:8px}
+#dictationBtn:hover{background:var(--bg2);color:var(--text)}
+#dictationBtn:disabled{opacity:.5;cursor:default}
+#dictationBtn svg{width:17px;height:17px}
+#dictationBtn.recording{border-color:var(--danger);color:var(--danger)}
+#dictationBtn.recording svg{animation:dictation-pulse 1.2s ease-in-out infinite}
+@keyframes dictation-pulse{50%{opacity:.35}}
+#attachHint{color:var(--muted);font-size:12px;max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#fileInput{display:none}
+#effortBtn{display:flex;align-items:center;background:none;border:1px solid var(--border);color:var(--muted);padding:6px 11px;border-radius:16px;cursor:pointer;font-size:12.5px}
+#effortBtn:hover{background:var(--bg2);color:var(--text)}
+#effortBtn svg{width:14px;height:14px;margin-right:6px}
+#effortBtn .chev{margin-left:5px;margin-right:0;width:12px;height:12px}
+#sendBtn{width:36px;height:36px;border-radius:50%;background:var(--accent);color:#fff;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+#sendBtn:hover{background:var(--accent-h)}
+#sendBtn svg{width:18px;height:18px}
+#sendBtn.stopping{background:var(--text)}
+#dictationStatus,#dictationPreview{max-width:760px;margin:5px auto 0;font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+#dictationStatus{min-height:0;color:var(--muted)}
+#dictationStatus.error{color:var(--danger)}
+#dictationPreview{color:var(--muted);white-space:pre-wrap}
+#liveStats{max-width:760px;margin:6px auto 0;text-align:center;color:var(--muted);font-size:12px;height:16px;visibility:hidden}
+#modelPanel,#effortPanel{position:fixed;display:none;background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:0 10px 34px rgba(0,0,0,.18);z-index:60;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#modelPanel{width:340px;max-width:92vw;max-height:62vh;padding:6px 0}
+#effortPanel{width:250px;padding:6px 0}
+.mg{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:10px 16px 4px}
+.mi{display:flex;align-items:center;padding:9px 12px;margin:1px 6px;border-radius:10px;cursor:pointer}
+.mi:hover{background:var(--bg2)}
+.mi-txt{flex:1;min-width:0}
+.mi-name{font-size:14px;font-weight:500}
+.mi-desc{font-size:12px;color:var(--muted);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge{font-size:10px;border:1px solid var(--border);border-radius:6px;padding:2px 6px;color:var(--muted);margin-left:8px;flex-shrink:0}
+.mi-check{width:20px;margin-left:8px;color:var(--accent);line-height:0;flex-shrink:0}
+.mi-check svg{width:16px;height:16px}
+.mi.disabled{opacity:.4;cursor:default}
+.switch{width:36px;height:21px;border-radius:11px;background:var(--border);position:relative;flex-shrink:0;margin-left:8px;transition:background .15s}
+.switch:after{content:"";position:absolute;top:2.5px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.switch.on{background:var(--accent)}
+.switch.on:after{left:17px}
+.mi-sep{border-top:1px solid var(--border);margin:6px 0}
+@media (max-width:768px){
+#sidebar{position:fixed;top:0;left:0;bottom:0;z-index:40;transform:translateX(-100%);transition:transform .2s;box-shadow:none}
+#sidebar.open{transform:translateX(0);box-shadow:0 0 40px rgba(0,0,0,.3)}
+.sb-close{display:block}
+#menuBtn{display:block}
+#greeting{font-size:25px}
+#emptyState{padding-top:12vh}
+.bubble{max-width:92%}
+#composerWrap{padding:6px 10px 10px}
+#scroll{padding:0 12px}
+#attachHint{max-width:26%}
+#effortBtn{padding:6px 8px;font-size:11.5px}
+}
+</style>
+</head>
+<body>
+<div id="errbox"></div>
+<div id="banner"><span id="bannerText"></span><button id="bannerBtn" type="button">Erneut prüfen</button></div>
+
+<div id="authView">
+  <div class="auth-card">
+    <div class="auth-star"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5c.5 0 .9.3 1 .8l1.2 5.2 4.6-2.6c.4-.2.9-.2 1.2.2.3.3.4.8.1 1.2l-2.6 4.5 5.2 1.2c.5.1.8.5.8 1s-.3.9-.8 1l-5.2 1.2 2.6 4.5c.2.4.2.9-.1 1.2-.3.3-.8.4-1.2.2l-4.6-2.6-1.2 5.2c-.1.5-.5.8-1 .8s-.9-.3-1-.8l-1.2-5.2-4.6 2.6c-.4.2-.9.1-1.2-.2-.3-.3-.4-.8-.1-1.2l2.6-4.5-5.2-1.2c-.5-.1-.8-.5-.8-1s.3-.9.8-1l5.2-1.2-2.6-4.5c-.2-.4-.2-.9.1-1.2.3-.3.8-.4 1.2-.2l4.6 2.6 1.2-5.2c.1-.5.5-.8 1-.8z"/></svg></div>
+    <h1 class="serif">Pi Chat</h1>
+    <p class="auth-sub">Dein lokaler KI-Assistent auf dem Raspberry&nbsp;Pi.</p>
+    <div class="auth-tabs">
+      <button id="tabLogin" type="button" class="active">Anmelden</button>
+      <button id="tabRegister" type="button">Registrieren</button>
+    </div>
+    <form id="authForm">
+      <input id="authUser" type="text" placeholder="Benutzername" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+      <input id="authPass" type="password" placeholder="Passwort" autocomplete="current-password">
+      <div id="authError"></div>
+      <button id="authSubmit" type="submit">Anmelden</button>
+    </form>
+  </div>
+</div>
+
+<div id="appView">
+  <div id="backdrop"></div>
+  <div id="sidebar">
+    <div class="sb-head">
+      <span class="sb-logo"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5c.5 0 .9.3 1 .8l1.2 5.2 4.6-2.6c.4-.2.9-.2 1.2.2.3.3.4.8.1 1.2l-2.6 4.5 5.2 1.2c.5.1.8.5.8 1s-.3.9-.8 1l-5.2 1.2 2.6 4.5c.2.4.2.9-.1 1.2-.3.3-.8.4-1.2.2l-4.6-2.6-1.2 5.2c-.1.5-.5.8-1 .8s-.9-.3-1-.8l-1.2-5.2-4.6 2.6c-.4.2-.9.1-1.2-.2-.3-.3-.4-.8-.1-1.2l2.6-4.5-5.2-1.2c-.5-.1-.8-.5-.8-1s.3-.9.8-1l5.2-1.2-2.6-4.5c-.2-.4-.2-.9.1-1.2.3-.3.8-.4 1.2-.2l4.6 2.6 1.2-5.2c.1-.5.5-.8 1-.8z"/></svg></span>
+      <span class="sb-title serif">Pi Chat</span>
+      <button id="sbClose" class="iconbtn sb-close" type="button" title="Schließen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <button id="newChatBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Neuer Chat</button>
+    <button id="artifactBtn" type="button" class="artifact-nav">Meine Artefakte</button>
+    <button id="skillsBtn" type="button" class="artifact-nav">GitHub-Skill hinzufügen</button>
+    <button id="manageSkillsBtn" type="button" class="artifact-nav">Skills verwalten</button>
+    <div id="chatList"></div>
+    <div class="sb-bottom">
+      <span id="avatar"></span>
+      <button id="userName" type="button" title="Profil und Personalisierung"></button>
+      <button id="logoutBtn" class="iconbtn" type="button" title="Abmelden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></button>
+    </div>
+  </div>
+  <div id="main">
+    <div id="topbar">
+      <button id="menuBtn" class="iconbtn" type="button" title="Menü"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+      <button id="modelBtn" type="button"><span id="modelBtnName">Modelle werden geprüft …</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+      <span class="spacer"></span>
+      <button id="themeBtn" class="iconbtn" type="button" title="Hell/Dunkel umschalten">
+        <span id="iconSun" style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>
+        <span id="iconMoon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></span>
+      </button>
+    </div>
+    <div id="scroll"><div class="inner">
+      <div id="emptyState">
+        <div class="empty-star"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5c.5 0 .9.3 1 .8l1.2 5.2 4.6-2.6c.4-.2.9-.2 1.2.2.3.3.4.8.1 1.2l-2.6 4.5 5.2 1.2c.5.1.8.5.8 1s-.3.9-.8 1l-5.2 1.2 2.6 4.5c.2.4.2.9-.1 1.2-.3.3-.8.4-1.2.2l-4.6-2.6-1.2 5.2c-.1.5-.5.8-1 .8s-.9-.3-1-.8l-1.2-5.2-4.6 2.6c-.4.2-.9.1-1.2-.2-.3-.3-.4-.8-.1-1.2l2.6-4.5-5.2-1.2c-.5-.1-.8-.5-.8-1s.3-.9.8-1l5.2-1.2-2.6-4.5c-.2-.4-.2-.9.1-1.2.3-.3.8-.4 1.2-.2l4.6 2.6 1.2-5.2c.1-.5.5-.8 1-.8z"/></svg></div>
+        <h2 id="greeting" class="serif"></h2>
+      </div>
+      <div id="messages"></div>
+    </div></div>
+    <div id="composerWrap">
+      <div id="composer" class="composer">
+        <div id="fileList"></div>
+        <textarea id="input" rows="1" placeholder="Nachricht an Pi Chat …"></textarea>
+        <div class="composer-row">
+          <button id="attachBtn" type="button" title="Bilder anhängen" aria-label="Bilder anhängen">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l10.6-10.6a4 4 0 0 1 5.66 5.66L9.43 17.4a2 2 0 0 1-2.83-2.83l9.9-9.9"/></svg>
+          </button>
+          <span id="attachHint">Bilder anhängen</span>
+          <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+          <span class="spacer"></span>
+          <button id="skillPickerBtn" class="skill-picker-btn" type="button" aria-haspopup="dialog" aria-controls="skillModal">Skills · 0</button>
+          <button id="effortBtn" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l1.7 4.6 4.6 1.7-4.6 1.7L12 15.1l-1.7-4.6-4.6-1.7 4.6-1.7z"/><path d="M18.5 14.5l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z"/></svg><span id="effortLabel">Denken · Mittel</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+          <button id="dictationBtn" type="button" title="Diktieren" aria-label="Diktieren" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>
+          </button>
+          <button id="sendBtn" type="button" title="Senden">
+            <span id="iconSend"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></span>
+            <span id="iconStop" style="display:none"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg></span>
+          </button>
+        </div>
+      </div>
+      <div id="dictationStatus" aria-live="polite"></div>
+      <div id="dictationPreview" aria-live="polite"></div>
+      <div id="liveStats"></div>
+    </div>
+    <div id="modelPanel"></div>
+    <div id="effortPanel"></div>
+  </div>
+</div>
+<div id="artifactModal" class="modal-backdrop" hidden>
+  <div class="modal-card">
+    <div class="modal-head"><h2>Meine Artefakte</h2><button id="artifactClose" class="iconbtn" type="button" aria-label="Schließen">×</button></div>
+    <div id="artifactList" class="muted">Lade gespeicherte Antworten und Quellen …</div>
+  </div>
+  <div id="skillModal" class="modal-backdrop" hidden>
+    <section class="modal-card skill-modal-card" role="dialog" aria-modal="true" aria-labelledby="skillModalTitle">
+      <div class="modal-head"><h2 id="skillModalTitle">Skills für diesen Chat</h2><button id="skillClose" class="iconbtn" type="button" aria-label="Schließen">×</button></div>
+      <p class="skill-modal-description">Aktiviere einen oder mehrere Skills. Die Auswahl wird für diesen Chat gespeichert und bei jeder Nachricht an die KI mitgegeben.</p>
+      <input id="skillSearch" class="skill-search" type="search" placeholder="Skills durchsuchen …" aria-label="Skills durchsuchen">
+      <div id="skillList" class="skill-list" role="group" aria-label="Verfügbare Skills"></div>
+      <div class="skill-modal-footer"><span id="skillCount">0 Skills aktiv</span><button id="skillDone" type="button">Fertig</button></div>
+    </section>
+  </div>
+</div>
+
+<script>
+/* Reine Hilfsfunktionen (ES5): Markdown-Renderer + Zahlenformatierung. */
+var PiMD = (function () {
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function fmtInt(n) {
+    n = Math.round(Number(n) || 0);
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  }
+  function fmtRate(x) {
+    x = Number(x);
+    if (!isFinite(x) || x <= 0) { return "0"; }
+    var v = Math.round(x * 10) / 10;
+    var s = v >= 100 ? String(Math.round(v)) : String(v);
+    return s.replace(".", ",");
+  }
+  function inline(s) {
+    var codes = [];
+    s = s.replace(/`([^`\n]+)`/g, function (m, c) { codes.push(c); return "\u0001C" + (codes.length - 1) + "\u0001"; });
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
+    s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    s = s.replace(/\u0001C(\d+)\u0001/g, function (m, i) { return "<code>" + codes[parseInt(i, 10)] + "</code>"; });
+    return s;
+  }
+  function codeHtml(b) {
+    return '<div class="codeblock"><div class="cb-head"><span>' + esc(b.lang || "Code") +
+      '</span><button type="button" class="cb-copy">Kopieren</button></div><pre><code>' +
+      esc(b.code) + "</code></pre></div>";
+  }
+  function render(src) {
+    src = String(src == null ? "" : src).replace(/\r\n?/g, "\n").replace(/\u0001/g, "");
+    var lines = src.split("\n"), out = [], blocks = [], inCode = false, lang = "", buf = [], i, ln, fm;
+    for (i = 0; i < lines.length; i++) {
+      ln = lines[i];
+      fm = ln.match(/^```(.*)$/);
+      if (fm) {
+        if (!inCode) { inCode = true; lang = fm[1].replace(/\s.*$/, "").replace(/[^\w+#.\-]/g, ""); buf = []; }
+        else { inCode = false; blocks.push({ lang: lang, code: buf.join("\n") }); out.push("\u0001F" + (blocks.length - 1) + "\u0001"); }
+        continue;
+      }
+      if (inCode) { buf.push(ln); } else { out.push(ln); }
+    }
+    if (inCode) { blocks.push({ lang: lang, code: buf.join("\n") }); out.push("\u0001F" + (blocks.length - 1) + "\u0001"); }
+    var ls = esc(out.join("\n")).split("\n");
+    var html = "", para = [], stack = [];
+    function flushPara() {
+      if (para.length) { html += "<p>" + inline(para.join("\n")).replace(/\n/g, "<br>") + "</p>"; para = []; }
+    }
+    function closeLists(to) {
+      while (stack.length > to) { var t = stack.pop(); html += t.ord ? "</ol>" : "</ul>"; }
+    }
+    var m, level, ord, q, j;
+    for (i = 0; i < ls.length; i++) {
+      ln = ls[i];
+      if (/^\s*$/.test(ln)) { flushPara(); closeLists(0); continue; }
+      m = ln.match(/^\u0001F(\d+)\u0001$/);
+      if (m) { flushPara(); closeLists(0); html += codeHtml(blocks[parseInt(m[1], 10)]); continue; }
+      m = ln.match(/^(#{1,6})\s+(.*)$/);
+      if (m) { flushPara(); closeLists(0); html += "<h" + m[1].length + ">" + inline(m[2]) + "</h" + m[1].length + ">"; continue; }
+      if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(ln)) { flushPara(); closeLists(0); html += "<hr>"; continue; }
+      m = ln.match(/^&gt;\s?(.*)$/);
+      if (m) {
+        flushPara(); closeLists(0); q = [m[1]]; j = i + 1;
+        while (j < ls.length) { var m2 = ls[j].match(/^&gt;\s?(.*)$/); if (!m2) { break; } q.push(m2[1]); j++; }
+        html += "<blockquote>" + inline(q.join("\n")).replace(/\n/g, "<br>") + "</blockquote>";
+        i = j - 1; continue;
+      }
+      m = ln.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+      if (m) {
+        flushPara();
+        level = Math.min(3, Math.floor(m[1].replace(/\t/g, "  ").length / 2));
+        ord = /^\d/.test(m[2]);
+        closeLists(level + 1);
+        if (stack.length === level + 1 && stack[stack.length - 1].ord !== ord) { closeLists(level); }
+        while (stack.length < level + 1) { stack.push({ ord: ord }); html += ord ? "<ol>" : "<ul>"; }
+        html += "<li>" + inline(m[3]) + "</li>";
+        continue;
+      }
+      closeLists(0);
+      para.push(ln);
+    }
+    flushPara(); closeLists(0);
+    return html;
+  }
+  return { esc: esc, render: render, fmtInt: fmtInt, fmtRate: fmtRate };
+})();
+</script>
+<script>
+/* App-Logik – strikt ES5 (altes iPad/Safari). */
+(function () {
+  "use strict";
+  window.onerror = function (msg, src, line, col) {
+    showErr(String(msg) + "  @ " + (src || "inline") + ":" + (line || 0) + ":" + (col || 0));
+    return false;
+  };
+  function showErr(text) {
+    var box = document.getElementById("errbox");
+    if (!box) { return; }
+    box.style.display = "block";
+    while (box.childNodes.length >= 5) { box.removeChild(box.firstChild); }
+    var item = document.createElement("div");
+    item.className = "erritem";
+    item.appendChild(document.createTextNode("JS-Fehler: " + text));
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.appendChild(document.createTextNode("\u00d7"));
+    btn.onclick = function () {
+      box.removeChild(item);
+      if (!box.childNodes.length) { box.style.display = "none"; }
+    };
+    item.appendChild(btn);
+    box.appendChild(item);
+  }
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) { n.className = cls; }
+    if (text !== undefined) { n.textContent = text; }
+    return n;
+  }
+  var ICONS = {
+    chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
+    x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>'
+  };
+  var LS = {
+    get: function (k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { window.localStorage.setItem(k, v); } catch (e) {} }
+  };
+  function xhr(method, url, data, cb, timeout) {
+    var x = new XMLHttpRequest();
+    x.open(method, url, true);
+    x.timeout = timeout || 60000;
+    if (data !== null && data !== undefined) { x.setRequestHeader("Content-Type", "application/json"); }
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) { return; }
+      var body = null;
+      try { body = JSON.parse(x.responseText); } catch (e) {}
+      if (x.status === 401 && url.indexOf("/api/me") < 0 && url.indexOf("/api/login") < 0 && url.indexOf("/api/register") < 0) {
+        window.location.reload();
+        return;
+      }
+      if (x.status >= 200 && x.status < 300) { cb(null, body); }
+      else { cb((body && body.error) || ("Netzwerk-/Serverfehler (HTTP " + x.status + ")"), body); }
+    };
+    x.onerror = function () { cb("Netzwerkfehler \u2013 ist der Pi erreichbar?"); };
+    x.ontimeout = function () { cb("Zeit\u00fcberschreitung \u2013 der Pi antwortet nicht."); };
+    x.send(data !== null && data !== undefined ? JSON.stringify(data) : null);
+  }
+
+  var me = null, profile = null, chats = [], currentChat = null, models = [], modelId = LS.get("pi_model");
+  var skillCatalog = [], selectedSkillIds = [];
+  var streaming = false, dictationSession = null, dictationStarting = false;
+  var es = null, streamCtx = null, modelsPolls = 0, authMode = "login";
+  var attachments = [], maxAttachmentBytes = 16 * 1024 * 1024;
+  var LEVELS = [["low", "Niedrig"], ["medium", "Mittel"], ["high", "Hoch"], ["very_high", "Sehr hoch"], ["ultra", "Ultra"]];
+  var effort = { thinking: true, level: "medium" };
+  (function () {
+    try {
+      var raw = LS.get("pi_effort");
+      if (raw) {
+        var p = JSON.parse(raw);
+        if (typeof p.thinking === "boolean") { effort.thinking = p.thinking; }
+        if (typeof p.level === "string") {
+          for (var i = 0; i < LEVELS.length; i++) { if (LEVELS[i][0] === p.level) { effort.level = p.level; } }
+        }
+      }
+    } catch (e) {}
+  })();
+  function saveEffort() { LS.set("pi_effort", JSON.stringify(effort)); }
+
+  /* Theme */
+  function applyTheme(t) {
+    document.documentElement.setAttribute("data-theme", t);
+    $("iconSun").style.display = t === "dark" ? "" : "none";
+    $("iconMoon").style.display = t === "dark" ? "none" : "";
+    document.querySelector('meta[name="theme-color"]').setAttribute("content", t === "dark" ? "#000000" : "#FAF9F5");
+  }
+  function initTheme() {
+    var stored = LS.get("pi_theme");
+    applyTheme(stored || "dark");
+    $("themeBtn").onclick = function () {
+      var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      LS.set("pi_theme", next);
+      applyTheme(next);
+    };
+  }
+
+  /* Scroll */
+  function isNearBottom() {
+    var s = $("scroll");
+    return s.scrollHeight - s.scrollTop - s.clientHeight < 90;
+  }
+  function scrollBottom() { var s = $("scroll"); s.scrollTop = s.scrollHeight; }
+
+  /* Kopieren (funktioniert auch auf altem iOS) */
+  function copyText(t, btn) {
+    var ta = document.createElement("textarea");
+    ta.value = t;
+    ta.readOnly = true;
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    ta.style.top = "0";
+    document.body.appendChild(ta);
+    var ok = false;
+    try {
+      ta.focus();
+      ta.select();
+      if (ta.setSelectionRange) { ta.setSelectionRange(0, t.length); }
+      ok = document.execCommand("copy");
+    } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    if (btn) {
+      var spans = btn.getElementsByTagName("span");
+      var labelEl = spans.length ? spans[0] : btn;
+      var old = labelEl.textContent;
+      labelEl.textContent = ok ? "Kopiert!" : "Fehler";
+      window.setTimeout(function () { labelEl.textContent = old; }, 1500);
+    }
+  }
+    function loadProfile() {
+      xhr("GET", "/api/user/profile", null, function (err, data) {
+        if (err || !data || !data.profile) { return; }
+        profile = data.profile;
+        $("userName").textContent = profile.display_name || (me ? me.username : "");
+        updateGreeting();
+      });
+    }
+    function editProfile() {
+      xhr("GET", "/api/user/profile", null, function (err, data) {
+        if (err || !data || !data.profile) { showErr(err || "Profil konnte nicht geladen werden."); return; }
+        profile = data.profile;
+        var name = window.prompt("Anzeigename (leer = Benutzername):", profile.display_name || "");
+        if (name === null) { return; }
+        var memory = window.prompt("Optionale Memory-Notiz (z. B. bevorzugte Sprache oder Lernstil, maximal 2.000 Zeichen):",
+          profile.memory_text || "");
+        if (memory === null) { return; }
+        var enabled = profile.personalization_enabled
+          ? window.confirm("Personalisierung ist aktiv. OK = aktiviert lassen, Abbrechen = deaktivieren und Feedback löschen.")
+          : window.confirm("Personalisierung freiwillig aktivieren? Dafür werden deine positiven/negativen Antwortbewertungen als Stilhinweise gespeichert.")
+        xhr("POST", "/api/user/profile", {
+          display_name: name, memory_text: memory, personalization_enabled: enabled
+        }, function (saveErr, saved) {
+          if (saveErr) { showErr(saveErr); return; }
+          profile = saved.profile;
+          $("userName").textContent = profile.display_name || me.username;
+          updateGreeting();
+          window.alert(profile.personalization_enabled
+            ? "Personalisierung ist aktiviert. Du kannst sie jederzeit hier ausschalten."
+            : "Personalisierung ist deaktiviert; gespeichertes Feedback wurde gelöscht.");
+        });
+      });
+    }
+    function loadSkills() {
+      if (!me) { return; }
+      xhr("GET", "/api/user/skills?surface=index", null, function (err, data) {
+        if (err || !data) { showErr(err || "Skills konnten nicht geladen werden."); return; }
+        skillCatalog = data.skills || [];
+        var available = {};
+        for (var i = 0; i < skillCatalog.length; i++) available[skillCatalog[i].id] = true;
+        var previous = selectedSkillIds.length;
+        selectedSkillIds = selectedSkillIds.filter(function (id) { return available[id]; });
+        renderSkillPicker();
+        if (selectedSkillIds.length !== previous) saveChatSkillSelection();
+      });
+    }
+    function updateSkillPickerButton() {
+      var button = $("skillPickerBtn");
+      button.textContent = "Skills · " + selectedSkillIds.length;
+      button.className = "skill-picker-btn" + (selectedSkillIds.length ? " has-skills" : "");
+      $("skillCount").textContent = selectedSkillIds.length
+        + (selectedSkillIds.length === 1 ? " Skill aktiv" : " Skills aktiv");
+    }
+    function renderSkillPicker() {
+      var list = $("skillList");
+      var query = $("skillSearch").value.toLowerCase().replace(/^\s+|\s+$/g, "");
+      list.innerHTML = "";
+      var shown = 0;
+      for (var i = 0; i < skillCatalog.length; i++) {
+        var skill = skillCatalog[i];
+        var labelText = (skill.name + " " + (skill.description || "")).toLowerCase();
+        if (query && labelText.indexOf(query) < 0) continue;
+        shown++;
+        var row = el("label", "skill-option");
+        var checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = selectedSkillIds.indexOf(skill.id) >= 0;
+        checkbox.onchange = (function (item, input) {
+          return function () {
+            var next = selectedSkillIds.slice();
+            var position = next.indexOf(item.id);
+            if (input.checked && position < 0) {
+              var chars = Number(item.instruction_chars) || 0;
+              for (var j = 0; j < next.length; j++) {
+                for (var k = 0; k < skillCatalog.length; k++) {
+                  if (skillCatalog[k].id === next[j]) chars += Number(skillCatalog[k].instruction_chars) || 0;
+                }
+              }
+              if (chars > 65536) {
+                input.checked = false;
+                showErr("Die ausgewählten Skills dürfen zusammen höchstens 64 KB Anweisungen enthalten.");
+                return;
+              }
+              next.push(item.id);
+            } else if (!input.checked && position >= 0) {
+              next.splice(position, 1);
+            }
+            selectedSkillIds = next;
+            renderSkillPicker();
+          };
+        })(skill, checkbox);
+        var copy = el("span", "skill-option-copy");
+        copy.appendChild(el("span", "skill-option-name", skill.name));
+        if (skill.description) copy.appendChild(el("span", "skill-option-description", skill.description));
+        row.appendChild(checkbox);
+        row.appendChild(copy);
+        list.appendChild(row);
+      }
+      if (!shown) list.appendChild(el("div", "ci-empty", skillCatalog.length
+        ? "Keine passenden Skills gefunden." : "Für diesen Bereich sind keine Skills verfügbar."));
+      updateSkillPickerButton();
+    }
+    function saveChatSkillSelection() {
+      if (!currentChat) return;
+      xhr("POST", "/api/chats/" + encodeURIComponent(currentChat) + "/skills",
+        { skill_ids: selectedSkillIds.slice() }, function (err) {
+          if (err) { showErr(err); return; }
+        });
+    }
+    function setChatSkillSelection(skillIds) {
+      selectedSkillIds = Array.isArray(skillIds) ? skillIds.slice() : [];
+      renderSkillPicker();
+    }
+    function openSkillPicker() {
+      $("skillSearch").value = "";
+      renderSkillPicker();
+      $("skillModal").hidden = false;
+      $("skillSearch").focus();
+    }
+    function closeSkillPicker() {
+      $("skillModal").hidden = true;
+      saveChatSkillSelection();
+    }
+    function importSkill() {
+      var repo = window.prompt("Öffentlicher GitHub-Link zu einem Repository mit SKILL.md:");
+      if (!repo) { return; }
+      function submit(path) {
+        xhr("POST", "/api/user/skills/import", { github_url: repo, skill_path: path || "" }, function (err, data) {
+          if (err) {
+            var message = data && data.error ? data.error : err;
+            var choices = message.match(/Mehrere Skills gefunden\. Bitte einen Pfad auswählen: (.+)/);
+            if (choices) {
+              var selectedPath = window.prompt("Mehrere SKILL.md-Dateien gefunden. Bitte Pfad eingeben:\n" + choices[1]);
+              if (selectedPath) { submit(selectedPath.trim()); }
+              return;
+            }
+            showErr(message);
+            return;
+          }
+          if (selectedSkillIds.indexOf("user:" + data.skill.id) < 0) {
+            selectedSkillIds.push("user:" + data.skill.id);
+          }
+          loadSkills();
+          closeSkillPicker();
+          window.alert(data.message || "Skill importiert.");
+        });
+      }
+      submit("");
+    }
+    function manageSkills() {
+      xhr("GET", "/api/user/skills?surface=index", null, function (err, data) {
+        if (err || !data) { showErr(err || "Skills konnten nicht geladen werden."); return; }
+        var custom = (data.skills || []).filter(function (skill) {
+          return String(skill.id).indexOf("user:") === 0;
+        });
+        if (!custom.length) { window.alert("Deine Bibliothek enthält noch keine importierten Skills."); return; }
+        var choices = [];
+        for (var i = 0; i < custom.length; i++) choices.push(custom[i].id.replace("user:", "") + " – " + custom[i].name);
+        var selected = window.prompt("Zum Löschen die Skill-ID eingeben:\n" + choices.join("\n"));
+        if (!selected || !/^\d+$/.test(selected.trim())) return;
+        xhr("DELETE", "/api/user/skills/" + selected.trim(), null, function (deleteErr) {
+          if (deleteErr) { showErr(deleteErr); return; }
+          selectedSkillIds = selectedSkillIds.filter(function (id) {
+            return id !== "user:" + selected.trim();
+          });
+          saveChatSkillSelection();
+          loadSkills();
+        });
+      });
+    }
+    function saveArtifact(surface, chatId, messageId, title, kind, url, callback) {
+      xhr("POST", "/api/user/artifacts", {
+        surface: surface, chat_id: chatId, message_id: messageId,
+        title: title, kind: kind || "answer", url: url || ""
+      }, function (err) {
+        if (err) { showErr(err); return; }
+        if (callback) { callback(); }
+      });
+    }
+    function openArtifacts() {
+      $("artifactModal").hidden = false;
+      $("artifactList").textContent = "Lade gespeicherte Antworten und Quellen …";
+      xhr("GET", "/api/user/artifacts", null, function (err, data) {
+        if (err) { $("artifactList").textContent = err; return; }
+        var list = $("artifactList");
+        list.innerHTML = "";
+        var items = (data && data.artifacts) || [];
+        if (!items.length) { list.textContent = "Noch keine Artefakte. Speichere Antworten über „Merken“."; return; }
+        for (var i = 0; i < items.length; i++) {
+          (function (item) {
+            var row = el("div", "artifact-row");
+            var link = el("a", "", item.title || "Gespeichertes Ergebnis");
+            var pagePort = item.surface === "learn" ? "8001" : item.surface === "code" ? "8002" : "8000";
+            var host = window.location.protocol + "//" + window.location.hostname
+              + (pagePort === "8000" ? "" : ":" + pagePort) + "/";
+            link.href = item.url || (host + "?chat=" + encodeURIComponent(item.chat_id));
+            if (item.url) { link.target = "_blank"; link.rel = "noopener noreferrer"; }
+            link.appendChild(el("span", "artifact-sub", item.surface + " · " + item.kind));
+            row.appendChild(link);
+            var del = el("button", "artifact-delete", "Löschen");
+            del.type = "button";
+            del.onclick = function () {
+              xhr("DELETE", "/api/user/artifacts/" + item.id, null, function (deleteErr) {
+                if (deleteErr) { showErr(deleteErr); return; }
+                openArtifacts();
+              });
+            };
+            row.appendChild(del);
+            list.appendChild(row);
+          })(items[i]);
+        }
+      });
+    }
+    function appendFeedbackControls(foot, messageId, chatId, rating) {
+      if (!messageId || !chatId) { return; }
+      var values = [[1, "👍"], [-1, "👎"]];
+      for (var i = 0; i < values.length; i++) {
+        (function (value, label) {
+          var button = el("button", "copybtn", label);
+          button.type = "button";
+          button.title = "Antwort bewerten (nur mit aktivierter Personalisierung gespeichert)";
+          if (rating === value) { button.style.color = "var(--accent)"; }
+          button.onclick = function () {
+            if (!profile || !profile.personalization_enabled) {
+              showErr("Aktiviere die optionale Personalisierung zuerst über deinen Namen unten links.");
+              return;
+            }
+            xhr("POST", "/api/user/feedback", {
+              surface: "index", chat_id: chatId, message_id: messageId, rating: value
+            }, function (err) {
+              if (err) { showErr(err); return; }
+              button.style.color = "var(--accent)";
+              var other = foot.querySelectorAll(".feedback-choice");
+              for (var j = 0; j < other.length; j++) { other[j].style.color = ""; }
+            });
+          };
+          button.className += " feedback-choice";
+          foot.appendChild(button);
+        })(values[i][0], values[i][1]);
+      }
+      var save = el("button", "copybtn", "Merken");
+      save.type = "button";
+      save.onclick = function () {
+        saveArtifact("index", chatId, messageId, "Antwort im Pi Chat", "answer", "", function () {
+          save.textContent = "Gespeichert";
+        });
+      };
+      foot.appendChild(save);
+    }
+    function appendSourceArtifactControls(foot, sources, chatId, messageId) {
+      if (!Array.isArray(sources) || !sources.length || !messageId || !chatId) { return; }
+      var details = el("details", "source-artifact-list");
+      var summary = el("summary", "", "Quellen merken (" + sources.length + ")");
+      details.appendChild(summary);
+      for (var i = 0; i < sources.length; i++) {
+        (function (source) {
+          if (!source || !/^https?:\/\//i.test(String(source.url || ""))) { return; }
+          var row = el("div", "artifact-row");
+          var link = el("a", "", source.title || source.domain || source.url);
+          link.href = source.url; link.target = "_blank"; link.rel = "noopener noreferrer";
+          row.appendChild(link);
+          var button = el("button", "artifact-delete", "Merken");
+          button.type = "button";
+          button.onclick = function () {
+            saveArtifact("index", chatId, messageId, source.title || source.url,
+              source.kind === "image" ? "image" : "source", source.url, function () {
+                button.textContent = "Gespeichert";
+              });
+          };
+          row.appendChild(button);
+          details.appendChild(row);
+        })(sources[i]);
+      }
+      foot.appendChild(details);
+  }
+  function bindCodeCopies(root) {
+    var btns = root.querySelectorAll(".cb-copy");
+    for (var i = 0; i < btns.length; i++) {
+      (function (btn) {
+        btn.onclick = function () {
+          var block = btn.parentNode.parentNode;
+          var codes = block.getElementsByTagName("code");
+          if (codes.length) { copyText(codes[0].textContent, btn); }
+        };
+      })(btns[i]);
+    }
+  }
+
+  /* Reasoning-Box */
+  function buildReasoning(text, live) {
+    var node = el("div", "reasoning");
+    var head = el("div", "reasoning-head");
+    head.innerHTML = ICONS.chev + "<span></span>";
+    var label = head.getElementsByTagName("span")[0];
+    label.textContent = live ? "Denkt nach \u2026" : "Denkprozess";
+    var body = el("div", "reasoning-body");
+    body.textContent = text;
+    node.appendChild(head);
+    node.appendChild(body);
+    var r = { node: node, head: head, label: label, body: body, expanded: false, userToggled: false };
+    r.setExpanded = function (v) {
+      r.expanded = v;
+      body.style.display = v ? "" : "none";
+      head.className = v ? "reasoning-head open" : "reasoning-head";
+    };
+    head.onclick = function () { r.userToggled = true; r.setExpanded(!r.expanded); };
+    r.setExpanded(!!live);
+    return r;
+  }
+
+  /* Nachrichten */
+  function appendImagePreviews(parent, images) {
+    if (!images || !images.length) { return; }
+    var previews = el("div", "user-images");
+    for (var i = 0; i < images.length; i++) {
+      var image = images[i];
+      if (!image) { continue; }
+      if (!image.data && image.name) {
+        previews.appendChild(el("span", "file-chip", image.name));
+        continue;
+      }
+      if (!/^image\/(jpeg|png|webp)$/.test(image.mime || "") ||
+          typeof image.data !== "string" || image.data.indexOf("data:" + image.mime + ";base64,") !== 0) { continue; }
+      var img = document.createElement("img");
+      img.src = image.data;
+      img.alt = image.name || "Angehängtes Bild";
+      img.loading = "lazy";
+      previews.appendChild(img);
+    }
+    if (previews.childNodes.length) { parent.appendChild(previews); }
+  }
+  function addUserMsg(text, images) {
+    var wrap = el("div", "msg user");
+    if (text) { wrap.appendChild(el("div", "bubble", text)); }
+    appendImagePreviews(wrap, images);
+    $("messages").appendChild(wrap);
+    scrollBottom();
+  }
+  function exportOffice(content, fileFormat, button) {
+    var oldText = button.textContent;
+    button.disabled = true;
+    button.textContent = "Erstelle …";
+    var request = new XMLHttpRequest();
+    request.open("POST", "/api/chat/export", true);
+    request.timeout = 120000;
+    request.responseType = "blob";
+    request.setRequestHeader("Content-Type", "application/json");
+    request.onload = function () {
+      button.disabled = false;
+      button.textContent = oldText;
+      if (request.status < 200 || request.status >= 300) {
+        var reader = new FileReader();
+        reader.onload = function () {
+          var message = "Office-Export fehlgeschlagen (HTTP " + request.status + ").";
+          try {
+            var error = JSON.parse(reader.result);
+            if (error.error) { message = error.error; }
+          } catch (e) {}
+          showErr(message);
+        };
+        reader.onerror = function () { showErr("Office-Export fehlgeschlagen (HTTP " + request.status + ")."); };
+        reader.readAsText(request.response);
+        return;
+      }
+      var extensions = { docx: "docx", pptx: "pptx", xlsx: "xlsx" };
+      var url = window.URL.createObjectURL(request.response);
+      var link = document.createElement("a");
+      link.href = url;
+      link.download = "pi-chat." + extensions[fileFormat];
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(function () { window.URL.revokeObjectURL(url); }, 1000);
+    };
+    request.onerror = function () {
+      button.disabled = false;
+      button.textContent = oldText;
+      showErr("Verbindung beim Office-Export fehlgeschlagen.");
+    };
+    request.ontimeout = function () {
+      button.disabled = false;
+      button.textContent = oldText;
+      showErr("Zeitüberschreitung beim Office-Export.");
+    };
+    request.send(JSON.stringify({ format: fileFormat, title: "Pi Chat", content: content }));
+  }
+  function appendOfficeButtons(foot, content) {
+    var formats = [["docx", "Word"], ["pptx", "PowerPoint"], ["xlsx", "Excel"]];
+    for (var i = 0; i < formats.length; i++) {
+      (function (format, label) {
+        var button = el("button", "exportbtn", label);
+        button.type = "button";
+        button.title = label + "-Datei herunterladen";
+        button.onclick = function () { exportOffice(content, format, button); };
+        foot.appendChild(button);
+      })(formats[i][0], formats[i][1]);
+    }
+  }
+  function addAssistantMsg(content, reasoning, meta) {
+    var wrap = el("div", "msg assistant");
+    if (reasoning) { wrap.appendChild(buildReasoning(reasoning, false).node); }
+    var md = el("div", "md");
+    md.innerHTML = PiMD.render(content);
+    bindCodeCopies(md);
+    wrap.appendChild(md);
+    var foot = el("div", "msg-foot");
+    var copy = el("button", "copybtn");
+    copy.type = "button";
+    copy.innerHTML = ICONS.copy + "<span>Kopieren</span>";
+    copy.onclick = function () { copyText(content, copy); };
+    foot.appendChild(copy);
+    appendFeedbackControls(foot, meta && meta.message_id, currentChat, meta && meta.feedback);
+    appendSourceArtifactControls(foot, meta && meta.sources, currentChat, meta && meta.message_id);
+    if (meta && meta.tokens > 0) {
+      foot.appendChild(el("span", "stats", "\u00d8 " + PiMD.fmtRate(meta.tps) + " tok/s"));
+    }
+    if (content) { appendOfficeButtons(foot, content); }
+    wrap.appendChild(foot);
+    $("messages").appendChild(wrap);
+  }
+  function addErrorBubble(msg) {
+    var wrap = el("div", "msg assistant");
+    wrap.appendChild(el("div", "msg-error", msg));
+    $("messages").appendChild(wrap);
+    scrollBottom();
+  }
+
+  /* Chat-Liste */
+  function renderChatList() {
+    var list = $("chatList");
+    list.innerHTML = "";
+    if (!chats.length) {
+      list.appendChild(el("div", "ci-empty", "Noch keine Chats."));
+      return;
+    }
+    for (var i = 0; i < chats.length; i++) {
+      (function (chat) {
+        var item = el("div", "ci" + (chat.id === currentChat ? " active" : ""));
+        var title = el("span", "ci-title", chat.title);
+        item.appendChild(title);
+        var del = el("button", "ci-del");
+        del.type = "button";
+        del.title = "Chat l\u00f6schen";
+        del.innerHTML = ICONS.x;
+        del.onclick = function (ev) {
+          if (ev && ev.stopPropagation) { ev.stopPropagation(); }
+          if (!window.confirm("Chat \u201e" + chat.title + "\u201c wirklich l\u00f6schen?")) { return; }
+          if (streaming && currentChat === chat.id) { stopStream(); }
+          xhr("DELETE", "/api/chats/" + chat.id, null, function (err) {
+            if (err) { showErr(err); return; }
+            if (currentChat === chat.id) { newChatView(); }
+            loadChats();
+          });
+        };
+        item.appendChild(del);
+        item.onclick = function () { openChat(chat.id); };
+        list.appendChild(item);
+      })(chats[i]);
+    }
+  }
+  function loadChats() {
+    xhr("GET", "/api/chats", null, function (err, data) {
+      if (err) { return; }
+      chats = (data && data.chats) || [];
+      renderChatList();
+    });
+  }
+  function openChat(id) {
+    if (streaming) { stopStream(); }
+    xhr("GET", "/api/chats/" + id, null, function (err, data) {
+      if (err) { showErr(err); return; }
+      currentChat = id;
+      setChatSkillSelection(data.chat && data.chat.skill_ids);
+      clearAttachments();
+      $("messages").innerHTML = "";
+      $("emptyState").style.display = "none";
+      var msgs = (data && data.messages) || [];
+      for (var i = 0; i < msgs.length; i++) {
+        if (msgs[i].role === "user") {
+          var userMeta = msgs[i].meta || {};
+          addUserMsg(msgs[i].content, userMeta.images || []);
+        }
+        else {
+          var assistantMeta = msgs[i].meta || {};
+          assistantMeta.message_id = msgs[i].id;
+          assistantMeta.feedback = msgs[i].feedback;
+          addAssistantMsg(msgs[i].content, msgs[i].reasoning, assistantMeta);
+        }
+      }
+      renderChatList();
+      scrollBottom();
+      closeSidebar();
+    });
+  }
+  function newChatView() {
+    if (streaming) { stopStream(); }
+    currentChat = null;
+    selectedSkillIds = [];
+    renderSkillPicker();
+    clearAttachments();
+    $("messages").innerHTML = "";
+    $("emptyState").style.display = "";
+    updateGreeting();
+    renderChatList();
+    closeSidebar();
+  }
+  function updateGreeting() {
+    var h = new Date().getHours();
+    var g = h < 5 ? "Gute Nacht" : h < 11 ? "Guten Morgen" : h < 14 ? "Guten Mittag" : h < 18 ? "Guten Nachmittag" : "Guten Abend";
+    $("greeting").textContent = g + (me ? ", " + ((profile && profile.display_name) || me.username) : "");
+  }
+
+  /* Sidebar mobil */
+  function openSidebar() { $("sidebar").className = "open"; $("backdrop").style.display = "block"; }
+  function closeSidebar() { $("sidebar").className = ""; $("backdrop").style.display = "none"; }
+
+  /* Modelle */
+  function findModel(id) {
+    for (var i = 0; i < models.length; i++) { if (models[i].id === id) { return models[i]; } }
+    return null;
+  }
+  function updateModelBtn() {
+    var m = findModel(modelId);
+    $("modelBtnName").textContent = m ? m.name : (models.length ? "Modell w\u00e4hlen" : "Modelle werden gepr\u00fcft \u2026");
+  }
+  function showBanner(text) { $("bannerText").textContent = text; $("banner").style.display = "block"; }
+  function hideBanner() { $("banner").style.display = "none"; }
+  function loadModels(refresh) {
+    if (refresh) { modelsPolls = 0; }
+    xhr("GET", "/api/models" + (refresh ? "?refresh=1" : ""), null, function (err, data) {
+      if (err) { showBanner(err); return; }
+      if (data.status === "no_key") {
+        models = [];
+        showBanner("Kein API-Key konfiguriert. Trage einen neuen NVIDIA_API_KEY in config.json ein und pr\u00fcfe erneut.");
+        updateModelBtn();
+        renderModelPanel();
+        return;
+      }
+      models = data.models || [];
+      if (models.length) {
+        if (!modelId || !findModel(modelId)) {
+          modelId = data.default || models[0].id;
+          LS.set("pi_model", modelId);
+        }
+        hideBanner();
+      } else if (data.status === "error") {
+        showBanner(data.error || "Modellliste konnte nicht geladen werden.");
+      } else {
+        showBanner("Modelle werden live mit deinem Key verifiziert (Mini-Chat-Test) \u2026");
+      }
+      updateModelBtn();
+      renderModelPanel();
+      if (data.status === "pending" && modelsPolls < 60) {
+        modelsPolls++;
+        window.setTimeout(function () { loadModels(false); }, 3000);
+      }
+    });
+  }
+  function renderModelPanel() {
+    var p = $("modelPanel");
+    p.innerHTML = "";
+    var groups = ["Empfohlen", "Coding", "Allround", "Schnell", "Weitere"];
+    var gi, i, shown = 0;
+    for (gi = 0; gi < groups.length; gi++) {
+      var label = null;
+      for (i = 0; i < models.length; i++) {
+        (function (m) {
+          if (m.group !== groups[gi]) { return; }
+          if (!label) { label = el("div", "mg", groups[gi]); p.appendChild(label); }
+          var item = el("div", "mi");
+          var txt = el("div", "mi-txt");
+          txt.appendChild(el("div", "mi-name", m.name));
+          txt.appendChild(el("div", "mi-desc", m.desc));
+          item.appendChild(txt);
+          if (m.size) { item.appendChild(el("span", "badge", m.size)); }
+          var check = el("span", "mi-check");
+          if (m.id === modelId) { check.innerHTML = ICONS.check; }
+          item.appendChild(check);
+          item.onclick = function () {
+            modelId = m.id;
+            LS.set("pi_model", modelId);
+            updateModelBtn();
+            renderModelPanel();
+            p.style.display = "none";
+          };
+          p.appendChild(item);
+          shown++;
+        })(models[i]);
+      }
+    }
+    if (!shown) {
+      var hint = el("div", "mi-desc", "Modelle werden live gepr\u00fcft \u2026");
+      hint.style.padding = "10px 16px";
+      p.appendChild(hint);
+    }
+    p.appendChild(el("div", "mi-sep"));
+    var refresh = el("div", "mi");
+    var rtxt = el("div", "mi-txt");
+    rtxt.appendChild(el("div", "mi-name", "Modelle aktualisieren"));
+    rtxt.appendChild(el("div", "mi-desc", "Katalog erneut live pr\u00fcfen"));
+    refresh.appendChild(rtxt);
+    refresh.onclick = function () { loadModels(true); };
+    p.appendChild(refresh);
+  }
+  function placePanel(panel, btn, above) {
+    panel.style.display = "block";
+    var r = btn.getBoundingClientRect();
+    var left = Math.max(8, Math.min(r.left, window.innerWidth - panel.offsetWidth - 8));
+    var top;
+    if (above) {
+      top = r.top - panel.offsetHeight - 8;
+      if (top < 8) { top = r.bottom + 8; }
+    } else { top = r.bottom + 8; }
+    panel.style.left = left + "px";
+    panel.style.top = top + "px";
+  }
+
+  /* Aufwand-Men\u00fc */
+  var effortRows = [];
+  function buildEffortPanel() {
+    var p = $("effortPanel");
+    p.innerHTML = "";
+    effortRows = [];
+    var row = el("div", "mi");
+    row.innerHTML = '<div class="mi-txt"><div class="mi-name">Denken</div><div class="mi-desc">Modell erst nachdenken lassen</div></div><span class="switch" id="thinkSwitch"></span>';
+    row.onclick = function () {
+      effort.thinking = !effort.thinking;
+      saveEffort();
+      updateEffortUI();
+    };
+    p.appendChild(row);
+    p.appendChild(el("div", "mi-sep"));
+    for (var i = 0; i < LEVELS.length; i++) {
+      (function (key, name) {
+        var r = el("div", "mi");
+        var txt = el("div", "mi-txt");
+        txt.appendChild(el("div", "mi-name", name));
+        r.appendChild(txt);
+        var check = el("span", "mi-check");
+        r.appendChild(check);
+        r.onclick = function () {
+          effort.level = key;
+          saveEffort();
+          updateEffortUI();
+        };
+        effortRows.push({ node: r, check: check, key: key });
+        p.appendChild(r);
+      })(LEVELS[i][0], LEVELS[i][1]);
+    }
+    updateEffortUI();
+  }
+  function updateEffortUI() {
+    var sw = $("thinkSwitch");
+    if (sw) { sw.className = effort.thinking ? "switch on" : "switch"; }
+    var levelName = "Mittel";
+    for (var i = 0; i < LEVELS.length; i++) { if (LEVELS[i][0] === effort.level) { levelName = LEVELS[i][1]; } }
+    $("effortLabel").textContent = effort.thinking ? "Denken \u00b7 " + levelName : "Denken aus";
+    for (var j = 0; j < effortRows.length; j++) {
+      var r = effortRows[j];
+      r.node.className = "mi";
+      r.check.innerHTML = (r.key === effort.level) ? ICONS.check : "";
+    }
+  }
+
+  /* Streaming */
+  function setSendIcon(stop) {
+    $("iconSend").style.display = stop ? "none" : "";
+    $("iconStop").style.display = stop ? "" : "none";
+    $("sendBtn").className = stop ? "stopping" : "";
+    $("sendBtn").title = stop ? "Stoppen" : "Senden";
+    $("dictationBtn").disabled = stop || dictationStarting;
+  }
+  function startAssistantStream() {
+    var wrap = el("div", "msg assistant");
+    var status = el("div", "msg-status", "Verbinde mit NVIDIA \u2026");
+    wrap.appendChild(status);
+    var reason = buildReasoning("", true);
+    reason.node.style.display = "none";
+    wrap.appendChild(reason.node);
+    var md = el("div", "md");
+    md.className = "md streaming";
+    var caret = el("span", "stream-caret");
+    md.appendChild(caret);
+    wrap.appendChild(md);
+    var err = el("div", "msg-error");
+    err.style.display = "none";
+    wrap.appendChild(err);
+    var foot = el("div", "msg-foot");
+    foot.style.display = "none";
+    wrap.appendChild(foot);
+    $("messages").appendChild(wrap);
+    scrollBottom();
+    return { wrap: wrap, status: status, reason: reason, md: md, err: err, foot: foot,
+             content: "", reasoning: "", deltaTimes: [], t0: 0, tLast: 0, finished: false,
+             liveTimer: null, paintFrame: null, pendingContent: "",
+             contentStarted: false, streamId: null };
+  }
+  function liveStats(ctx) {
+    var now = Date.now(), cutoff = now - 1000;
+    while (ctx.deltaTimes.length && ctx.deltaTimes[0] < cutoff) { ctx.deltaTimes.shift(); }
+    var sampleMs = now - Math.max(ctx.t0, cutoff);
+    var tps = sampleMs > 0 ? ctx.deltaTimes.length * 1000 / sampleMs : 0;
+    return { tps: tps, exact: false };
+  }
+  function scheduleLive(ctx) {
+    if (ctx.liveTimer) { return; }
+    function update() {
+      if (ctx.finished) { return; }
+      var s = liveStats(ctx);
+      $("liveStats").textContent = "\u2248 " + PiMD.fmtRate(s.tps) + " tok/s";
+      $("liveStats").style.visibility = "visible";
+    }
+    update();
+    ctx.liveTimer = window.setInterval(update, 100);
+  }
+  function scheduleStreamPaint(ctx) {
+    if (ctx.paintFrame) { return; }
+    ctx.paintFrame = window.requestAnimationFrame(function () {
+      ctx.paintFrame = null;
+      if (ctx.finished || !ctx.pendingContent) { return; }
+      var text = ctx.pendingContent;
+      ctx.pendingContent = "";
+      var chars = text.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g) || [];
+      var run = el("span", "stream-run");
+      for (var i = 0; i < chars.length; i++) {
+        var char = el("span", "stream-char", chars[i]);
+        char.style.animationDelay = Math.min(i * 2, 24) + "ms";
+        run.appendChild(char);
+      }
+      ctx.md.insertBefore(run, ctx.md.lastChild);
+      if (run.lastChild) {
+        run.lastChild.addEventListener("animationend", function () {
+          if (run.parentNode) {
+            run.parentNode.replaceChild(document.createTextNode(run.textContent), run);
+          }
+        });
+      }
+    });
+  }
+  function finishStream(stats, stopped, errMsg, messageId) {
+    var ctx = streamCtx;
+    if (!ctx || ctx.finished) { return; }
+    ctx.finished = true;
+    if (es) { try { es.close(); } catch (e) {} es = null; }
+    if (ctx.liveTimer) { window.clearInterval(ctx.liveTimer); ctx.liveTimer = null; }
+    if (ctx.paintFrame) { window.cancelAnimationFrame(ctx.paintFrame); ctx.paintFrame = null; }
+    ctx.pendingContent = "";
+    if (errMsg) { ctx.err.textContent = errMsg; ctx.err.style.display = ""; }
+    ctx.status.style.display = "none";
+    ctx.md.className = "md";
+    ctx.md.innerHTML = PiMD.render(ctx.content);
+    bindCodeCopies(ctx.md);
+    if (ctx.reasoning) {
+      ctx.reason.label.textContent = "Denkprozess";
+      if (!ctx.reason.userToggled) { ctx.reason.setExpanded(false); }
+    } else { ctx.reason.node.style.display = "none"; }
+    ctx.foot.style.display = "";
+    var copy = el("button", "copybtn");
+    copy.type = "button";
+    copy.innerHTML = ICONS.copy + "<span>Kopieren</span>";
+    var content = ctx.content;
+    copy.onclick = function () { copyText(content, copy); };
+    ctx.foot.appendChild(copy);
+    appendFeedbackControls(ctx.foot, messageId, currentChat, null);
+    appendSourceArtifactControls(ctx.foot, ctx.sources, currentChat, messageId);
+    if (content && !errMsg) { appendOfficeButtons(ctx.foot, content); }
+    if (stats && stats.tps > 0) {
+      var ratePrefix = stats.exact === false ? "\u2248 " : "\u00d8 ";
+      ctx.foot.appendChild(el("span", "stats", ratePrefix + PiMD.fmtRate(stats.tps) + " tok/s"));
+    }
+    if (!ctx.content && !ctx.reasoning && ctx.err.style.display === "none") {
+      ctx.md.innerHTML = '<p class="muted">' + (stopped ? "(Gestoppt.)" : "(Keine Antwort erhalten.)") + "</p>";
+    }
+    $("liveStats").style.visibility = "hidden";
+    $("liveStats").textContent = "";
+    streaming = false;
+    $("attachBtn").disabled = false;
+    streamCtx = null;
+    setSendIcon(false);
+    if (isNearBottom()) { scrollBottom(); }
+    loadChats();
+  }
+  function handleEvent(d) {
+    var ctx = streamCtx;
+    if (!ctx || ctx.finished) { return; }
+    if (d.type === "status") { ctx.status.textContent = d.text; return; }
+    if (d.type === "sources") { ctx.sources = Array.isArray(d.sources) ? d.sources : []; return; }
+    if (d.type === "delta") {
+      var near = isNearBottom();
+      if (d.r) {
+        ctx.reasoning += d.r;
+        ctx.reason.node.style.display = "";
+        ctx.reason.body.textContent = ctx.reasoning;
+        ctx.reason.label.textContent = "Denkt nach \u2026";
+        if (!ctx.reason.userToggled) { ctx.reason.setExpanded(true); }
+        ctx.reason.body.scrollTop = ctx.reason.body.scrollHeight;
+      }
+      if (d.c) {
+        ctx.content += d.c;
+        ctx.pendingContent += d.c;
+        scheduleStreamPaint(ctx);
+        if (!ctx.contentStarted) {
+          ctx.contentStarted = true;
+          if (!ctx.reason.userToggled) { ctx.reason.setExpanded(false); }
+        }
+      }
+      if (d.r || d.c) {
+        if (!ctx.t0) { ctx.t0 = Date.now(); ctx.status.style.display = "none"; }
+        ctx.deltaTimes.push(ctx.tLast);
+        ctx.tLast = Date.now();
+        scheduleLive(ctx);
+      }
+      if (near) { scrollBottom(); }
+      return;
+    }
+    if (d.type === "done") { finishStream(d.stats, d.stopped, null, d.message_id); return; }
+    if (d.type === "error") { finishStream(liveStats(ctx), false, d.message); return; }
+  }
+  function openES(sid) {
+    es = new EventSource("/api/stream?id=" + encodeURIComponent(sid));
+    es.onmessage = function (ev) {
+      var d = null;
+      try { d = JSON.parse(ev.data); } catch (e) { return; }
+      handleEvent(d);
+    };
+    es.onerror = function () {
+      if (streamCtx && !streamCtx.finished) {
+        finishStream(liveStats(streamCtx), false, "Verbindung zum Server unterbrochen.");
+      }
+    };
+  }
+  function stopStream() {
+    if (!streaming || !streamCtx) { return; }
+    var ctx = streamCtx;
+    xhr("POST", "/api/stop", { stream_id: ctx.streamId }, function () {});
+    window.setTimeout(function () {
+      if (streamCtx === ctx && !ctx.finished) { finishStream(liveStats(ctx), true, null); }
+    }, 6000);
+  }
+  function send() {
+    if (streaming) { return; }
+    if (dictationSession) {
+      stopDictation().then(send);
+      return;
+    }
+    if (dictationStarting) {
+      setDictationStatus("Mikrofon wird gerade freigegeben …");
+      return;
+    }
+    var text = $("input").value.replace(/^\s+|\s+$/g, "");
+    if (!text && !attachments.length) { return; }
+    for (var imageIndex = 0; imageIndex < attachments.length; imageIndex++) {
+      if (!attachments[imageIndex].data) {
+        showErr("Bitte warte, bis alle Bilder geladen sind.");
+        return;
+      }
+    }
+    if (!modelId || !findModel(modelId)) {
+      $("emptyState").style.display = "none";
+      addErrorBubble("Die Modellliste wird noch live gepr\u00fcft. Bitte warte einen Moment und sende erneut.");
+      return;
+    }
+    streaming = true;
+    setSendIcon(true);
+    $("attachBtn").disabled = true;
+    var sentAttachments = attachments.slice();
+    var imagePayload = [];
+    for (var i = 0; i < sentAttachments.length; i++) {
+      imagePayload.push({
+        name: sentAttachments[i].name,
+        mime: sentAttachments[i].mime,
+        data: sentAttachments[i].data
+      });
+    }
+    var payload = {
+      chat_id: currentChat, text: text, model: modelId, thinking: effort.thinking,
+      level: effort.level, images: imagePayload, skill_ids: selectedSkillIds.slice()
+    };
+    xhr("POST", "/api/chat/send", payload, function (err, data) {
+      if (err) {
+        streaming = false;
+        setSendIcon(false);
+        $("attachBtn").disabled = false;
+        $("emptyState").style.display = "none";
+        addErrorBubble(err);
+        return;
+      }
+      currentChat = data.chat_id;
+      if (data.model && data.model !== modelId && findModel(data.model)) {
+        modelId = data.model;
+        LS.set("pi_model", modelId);
+        updateModelBtn();
+        renderModelPanel();
+      }
+      $("emptyState").style.display = "none";
+      addUserMsg(text || "Bitte analysiere die angehängten Bilder.", sentAttachments);
+      $("input").value = "";
+      autosize();
+      clearAttachments();
+      var ctx = startAssistantStream();
+      ctx.streamId = data.stream_id;
+      streamCtx = ctx;
+      openES(data.stream_id);
+      loadChats();
+    }, 180000);
+  }
+
+  function setDictationStatus(text, state) {
+    var status = $("dictationStatus");
+    status.textContent = text || "";
+    status.className = state ? "dictation-status " + state : "dictation-status";
+  }
+  function dictationRequest(path, method, body, contentType) {
+    var headers = {};
+    if (contentType) { headers["Content-Type"] = contentType; }
+    return fetch(path, { method: method, headers: headers, body: body })
+      .then(function (response) {
+        return response.text().then(function (text) {
+          var data = {};
+          try { data = text ? JSON.parse(text) : {}; } catch (e) {}
+          if (!response.ok) {
+            throw new Error(data.error || ("Diktat-Anfrage fehlgeschlagen (HTTP " + response.status + ")."));
+          }
+          return data;
+        });
+      });
+  }
+  function downsampleDictationAudio(input, inputRate) {
+    var ratio = inputRate / 16000;
+    var outputLength = Math.floor(input.length / ratio);
+    if (!outputLength) { return new Uint8Array(0); }
+    var bytes = new Uint8Array(outputLength * 2);
+    var view = new DataView(bytes.buffer);
+    for (var i = 0; i < outputLength; i++) {
+      var first = Math.floor(i * ratio);
+      var last = Math.min(input.length, Math.max(first + 1, Math.floor((i + 1) * ratio)));
+      var sum = 0;
+      for (var j = first; j < last; j++) { sum += input[j]; }
+      var sample = Math.max(-1, Math.min(1, sum / (last - first)));
+      view.setInt16(i * 2, sample < 0 ? sample * 32768 : sample * 32767, true);
+    }
+    return bytes;
+  }
+  function flushDictationAudio(session) {
+    if (!session.pendingBytes || session.networkError) { return; }
+    var bytes = new Uint8Array(session.pendingBytes), offset = 0;
+    for (var i = 0; i < session.pendingAudio.length; i++) {
+      bytes.set(session.pendingAudio[i], offset);
+      offset += session.pendingAudio[i].length;
+    }
+    session.pendingAudio = [];
+    session.pendingBytes = 0;
+    session.audioSendChain = session.audioSendChain.then(function () {
+      if (session.networkError) { return; }
+      return dictationRequest(
+        "/api/lern/dictation/audio/" + encodeURIComponent(session.id),
+        "POST", bytes.buffer, "application/octet-stream"
+      );
+    }).catch(function (error) {
+      session.networkError = error;
+      setDictationStatus(error.message || "Audiodaten konnten nicht übertragen werden.", "error");
+      if (!session.stopping) { window.setTimeout(stopDictation, 0); }
+    });
+  }
+  function queueDictationAudio(session, bytes) {
+    if (!bytes.length || session.stopping || session.networkError) { return; }
+    session.pendingAudio.push(bytes);
+    session.pendingBytes += bytes.length;
+    if (session.pendingBytes >= 8000) { flushDictationAudio(session); }
+  }
+  function updateDictationPreview(session, state) {
+    var text = [state.transcript, state.partial].filter(Boolean).join(" ").trim();
+    $("dictationPreview").textContent = text
+      ? "Live-Transkript: " + text
+      : "Sprich jetzt – das Transkript erscheint hier.";
+    if (state.error) {
+      setDictationStatus(state.error, "error");
+      if (!session.stopping) { window.setTimeout(stopDictation, 0); }
+    } else if (session.stopping && !state.done) {
+      setDictationStatus("Transkription wird abgeschlossen …");
+    } else if (!session.stopping) {
+      setDictationStatus("Diktat läuft · zum Beenden erneut auf das Mikrofon tippen.");
+    }
+  }
+  function pollDictation(session) {
+    if (session.polling || !dictationSession || dictationSession !== session) { return; }
+    session.polling = true;
+    dictationRequest(
+      "/api/lern/dictation/state/" + encodeURIComponent(session.id), "GET"
+    ).then(function (state) {
+      updateDictationPreview(session, state);
+    }).catch(function (error) {
+      if (!session.stopping) {
+        session.networkError = error;
+        setDictationStatus(error.message || "Diktatstatus konnte nicht geladen werden.", "error");
+        window.setTimeout(stopDictation, 0);
+      }
+    }).then(function () {
+      session.polling = false;
+    });
+  }
+  function waitForDictation(session) {
+    var deadline = Date.now() + 20000;
+    function check() {
+      return dictationRequest(
+        "/api/lern/dictation/state/" + encodeURIComponent(session.id), "GET"
+      ).then(function (state) {
+        updateDictationPreview(session, state);
+        if (state.done) { return state; }
+        if (Date.now() >= deadline) {
+          throw new Error("Die Transkription dauert zu lange. Bitte versuche es erneut.");
+        }
+        return new Promise(function (resolve) {
+          window.setTimeout(resolve, 300);
+        }).then(check);
+      });
+    }
+    return check();
+  }
+  function resetDictationButton() {
+    var button = $("dictationBtn");
+    button.classList.remove("recording");
+    button.disabled = streaming || dictationStarting;
+    button.setAttribute("aria-pressed", "false");
+    button.setAttribute("aria-label", "Diktieren");
+    button.title = "Diktieren";
+  }
+  function stopDictation() {
+    var session = dictationSession;
+    if (!session) { return Promise.resolve(); }
+    if (session.stopPromise) { return session.stopPromise; }
+    session.stopping = true;
+    if (session.flushTimer) { window.clearInterval(session.flushTimer); }
+    if (session.pollTimer) { window.clearInterval(session.pollTimer); }
+    if (session.processor) {
+      session.processor.onaudioprocess = null;
+      try { session.processor.disconnect(); } catch (e) {}
+    }
+    if (session.source) {
+      try { session.source.disconnect(); } catch (e) {}
+    }
+    if (session.silentGain) {
+      try { session.silentGain.disconnect(); } catch (e) {}
+    }
+    if (session.stream) {
+      session.stream.getTracks().forEach(function (track) { track.stop(); });
+    }
+    if (session.audioContext && session.audioContext.state !== "closed") {
+      session.audioContext.close().catch(function () {});
+    }
+    flushDictationAudio(session);
+    session.stopPromise = session.audioSendChain.then(function () {
+      return dictationRequest(
+        "/api/lern/dictation/stop/" + encodeURIComponent(session.id), "POST"
+      );
+    }).then(function () {
+      return waitForDictation(session);
+    }).then(function (state) {
+      if (state.transcript) {
+        if ($("input").value && !/\s$/.test($("input").value)) { $("input").value += "\n"; }
+        $("input").value += state.transcript;
+        autosize();
+      }
+      if (state.error) { setDictationStatus(state.error, "error"); }
+      else if (state.transcript) { setDictationStatus("Diktat wurde in das Eingabefeld übernommen."); }
+      else { setDictationStatus("Es wurde kein verständlicher Text erkannt.", "error"); }
+    }).catch(function (error) {
+      setDictationStatus(error.message || "Diktat konnte nicht abgeschlossen werden.", "error");
+    }).then(function () {
+      dictationSession = null;
+      $("dictationPreview").textContent = "";
+      resetDictationButton();
+    });
+    return session.stopPromise;
+  }
+  function startDictation() {
+    if (streaming || dictationStarting || dictationSession) { return; }
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setDictationStatus("Der Browser blockiert das Mikrofon. Öffne diese Seite über HTTPS oder auf demselben Gerät über localhost.", "error");
+      return;
+    }
+    var AudioContextType = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextType || !window.MediaStream) {
+      setDictationStatus("Dein Browser unterstützt keine Audioaufnahme für das Diktat.", "error");
+      return;
+    }
+    dictationStarting = true;
+    $("dictationBtn").disabled = true;
+    var stream = null;
+    var sessionId = null;
+    setDictationStatus("Mikrofon wird freigegeben …");
+    navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    }).then(function (mediaStream) {
+      stream = mediaStream;
+      return dictationRequest("/api/lern/dictation/start", "POST");
+    }).then(function (result) {
+      sessionId = result.session_id;
+      if (!sessionId) { throw new Error("Der Diktatserver hat keine Sitzungs-ID zurückgegeben."); }
+      var audioContext = new AudioContextType();
+      var processor = audioContext.createScriptProcessor(4096, 1, 1);
+      var source = audioContext.createMediaStreamSource(stream);
+      var silentGain = audioContext.createGain();
+      silentGain.gain.value = 0;
+      var session = {
+        id: sessionId, stream: stream, audioContext: audioContext, processor: processor,
+        source: source, silentGain: silentGain, pendingAudio: [], pendingBytes: 0,
+        audioSendChain: Promise.resolve(), polling: false, stopping: false,
+        networkError: null, flushTimer: null, pollTimer: null, stopPromise: null
+      };
+      dictationSession = session;
+      dictationStarting = false;
+      processor.onaudioprocess = function (event) {
+        if (!session.stopping) {
+          queueDictationAudio(
+            session,
+            downsampleDictationAudio(event.inputBuffer.getChannelData(0), audioContext.sampleRate)
+          );
+        }
+      };
+      source.connect(processor);
+      processor.connect(silentGain);
+      silentGain.connect(audioContext.destination);
+      var button = $("dictationBtn");
+      button.classList.add("recording");
+      button.disabled = false;
+      button.setAttribute("aria-pressed", "true");
+      button.setAttribute("aria-label", "Diktat beenden");
+      button.title = "Diktat beenden";
+      session.flushTimer = window.setInterval(function () { flushDictationAudio(session); }, 250);
+      session.pollTimer = window.setInterval(function () { pollDictation(session); }, 500);
+      return audioContext.resume();
+    }).then(function () {
+      if (dictationSession) { pollDictation(dictationSession); }
+    }).catch(function (error) {
+      dictationStarting = false;
+      if (dictationSession) {
+        stopDictation().then(function () {
+          setDictationStatus(error.message || "Mikrofon konnte nicht gestartet werden.", "error");
+        });
+        return;
+      }
+      if (stream) { stream.getTracks().forEach(function (track) { track.stop(); }); }
+      if (sessionId) {
+        dictationRequest(
+          "/api/lern/dictation/stop/" + encodeURIComponent(sessionId), "POST"
+        ).catch(function () {});
+      }
+      resetDictationButton();
+      setDictationStatus(error.message || "Mikrofon konnte nicht gestartet werden.", "error");
+    });
+  }
+
+  /* Composer */
+  function autosize() {
+    var t = $("input");
+    t.style.height = "auto";
+    t.style.height = Math.min(t.scrollHeight, 180) + "px";
+  }
+  function renderFileList() {
+    var list = $("fileList");
+    list.innerHTML = "";
+    for (var i = 0; i < attachments.length; i++) {
+      (function (attachment) {
+        var chip = el("span", "file-chip");
+        var label = el("span", "", attachment.name);
+        label.title = attachment.name;
+        chip.appendChild(label);
+        var remove = el("button", "", "\u00d7");
+        remove.type = "button";
+        remove.setAttribute("aria-label", "Bild entfernen: " + attachment.name);
+        remove.onclick = function () {
+          var index = attachments.indexOf(attachment);
+          if (index >= 0) { attachments.splice(index, 1); }
+          renderFileList();
+        };
+        chip.appendChild(remove);
+        list.appendChild(chip);
+      })(attachments[i]);
+    }
+    $("attachHint").textContent = attachments.length
+      ? attachments.length + (attachments.length === 1 ? " Bild ausgewählt" : " Bilder ausgewählt")
+      : "Bilder anhängen";
+  }
+  function clearAttachments() {
+    attachments = [];
+    renderFileList();
+  }
+  function handleImageFiles(files) {
+    if (streaming) { return; }
+    var totalBytes = 0;
+    for (var i = 0; i < attachments.length; i++) { totalBytes += attachments[i].size; }
+    for (var j = 0; j < files.length; j++) {
+      var file = files[j];
+      if (["image/jpeg", "image/png", "image/webp"].indexOf(file.type) < 0) {
+        showErr(file.name + ": Nur PNG-, JPEG- und WebP-Bilder werden unterstützt.");
+        continue;
+      }
+      if (!file.size) {
+        showErr(file.name + ": Die Bilddatei ist leer.");
+        continue;
+      }
+      if (totalBytes + file.size > maxAttachmentBytes) {
+        showErr("Bilder dürfen zusammen höchstens 16 MB groß sein.");
+        continue;
+      }
+      totalBytes += file.size;
+      var attachment = { name: file.name, mime: file.type, size: file.size, data: "" };
+      attachments.push(attachment);
+      renderFileList();
+      var reader = new FileReader();
+      reader.onload = (function (item, currentReader) {
+        return function () {
+          item.data = String(currentReader.result || "");
+          renderFileList();
+        };
+      })(attachment, reader);
+      reader.onerror = (function (item) {
+        return function () {
+          var index = attachments.indexOf(item);
+          if (index >= 0) { attachments.splice(index, 1); }
+          renderFileList();
+          showErr("Bild konnte nicht gelesen werden: " + item.name);
+        };
+      })(attachment);
+      try { reader.readAsDataURL(file); }
+      catch (e) {
+        attachments.pop();
+        totalBytes -= file.size;
+        renderFileList();
+        showErr("Bild konnte nicht gelesen werden: " + file.name);
+      }
+    }
+  }
+
+  /* Auth */
+  function setAuthMode(mode) {
+    authMode = mode;
+    $("tabLogin").className = mode === "login" ? "active" : "";
+    $("tabRegister").className = mode === "register" ? "active" : "";
+    $("authSubmit").textContent = mode === "login" ? "Anmelden" : "Registrieren";
+    $("authPass").setAttribute("autocomplete", mode === "login" ? "current-password" : "new-password");
+    $("authError").textContent = "";
+  }
+  function enterApp(user) {
+    me = user;
+    $("authView").style.display = "none";
+    $("appView").style.display = "flex";
+    $("userName").textContent = user.username;
+    $("avatar").textContent = user.username.charAt(0).toUpperCase();
+    updateGreeting();
+    loadChats();
+    loadModels(false);
+    loadProfile();
+    loadSkills();
+    var initialChat = new URLSearchParams(window.location.search).get("chat");
+    if (initialChat && /^\d+$/.test(initialChat)) { openChat(Number(initialChat)); }
+  }
+  function showAuth() {
+    $("appView").style.display = "none";
+    $("authView").style.display = "flex";
+  }
+
+  function init() {
+    initTheme();
+    buildEffortPanel();
+    renderModelPanel();
+    $("tabLogin").onclick = function () { setAuthMode("login"); };
+    $("tabRegister").onclick = function () { setAuthMode("register"); };
+    $("authForm").onsubmit = function (ev) {
+      ev.preventDefault();
+      var u = $("authUser").value.replace(/^\s+|\s+$/g, "");
+      var p = $("authPass").value;
+      if (!u) { $("authError").textContent = "Bitte einen Benutzernamen eingeben."; return; }
+      if (!p) { $("authError").textContent = "Bitte ein Passwort eingeben (auch 1 Zeichen ist erlaubt)."; return; }
+      $("authSubmit").disabled = true;
+      xhr("POST", "/api/" + (authMode === "login" ? "login" : "register"), { username: u, password: p }, function (err) {
+        $("authSubmit").disabled = false;
+        if (err) { $("authError").textContent = err; return; }
+        window.location.reload();
+      });
+    };
+    $("newChatBtn").onclick = newChatView;
+    $("userName").onclick = editProfile;
+    $("artifactBtn").onclick = openArtifacts;
+    $("skillsBtn").onclick = importSkill;
+    $("manageSkillsBtn").onclick = manageSkills;
+    $("skillPickerBtn").onclick = openSkillPicker;
+    $("skillClose").onclick = closeSkillPicker;
+    $("skillDone").onclick = closeSkillPicker;
+    $("skillSearch").addEventListener("input", renderSkillPicker);
+    $("skillModal").onclick = function (event) {
+      if (event.target === $("skillModal")) closeSkillPicker();
+    };
+    $("artifactClose").onclick = function () { $("artifactModal").hidden = true; };
+    $("artifactModal").onclick = function (event) {
+      if (event.target === $("artifactModal")) { $("artifactModal").hidden = true; }
+    };
+    $("logoutBtn").onclick = function () {
+      xhr("POST", "/api/logout", {}, function () { window.location.reload(); });
+    };
+    $("menuBtn").onclick = openSidebar;
+    $("sbClose").onclick = closeSidebar;
+    $("backdrop").onclick = closeSidebar;
+    $("bannerBtn").onclick = function () { loadModels(true); };
+    $("modelBtn").onclick = function () {
+      var p = $("modelPanel");
+      if (p.style.display === "block") { p.style.display = "none"; return; }
+      $("effortPanel").style.display = "none";
+      renderModelPanel();
+      placePanel(p, $("modelBtn"), false);
+    };
+    $("effortBtn").onclick = function () {
+      var p = $("effortPanel");
+      if (p.style.display === "block") { p.style.display = "none"; return; }
+      $("modelPanel").style.display = "none";
+      updateEffortUI();
+      placePanel(p, $("effortBtn"), true);
+    };
+    document.addEventListener("click", function (ev) {
+      var t = ev.target;
+      var mp = $("modelPanel"), ep = $("effortPanel");
+      if (mp.style.display === "block" && !mp.contains(t) && !$("modelBtn").contains(t)) { mp.style.display = "none"; }
+      if (ep.style.display === "block" && !ep.contains(t) && !$("effortBtn").contains(t)) { ep.style.display = "none"; }
+    });
+    $("sendBtn").onclick = function () { if (streaming) { stopStream(); } else { send(); } };
+    $("dictationBtn").onclick = function () {
+      if (dictationSession) { stopDictation(); }
+      else if (!dictationStarting && !streaming) { startDictation(); }
+    };
+    $("attachBtn").onclick = function () { if (!streaming) { $("fileInput").click(); } };
+    $("fileInput").onchange = function () {
+      handleImageFiles(this.files || []);
+      this.value = "";
+    };
+    var composer = $("composer");
+    composer.addEventListener("dragover", function (ev) {
+      ev.preventDefault();
+      composer.classList.add("dragover");
+    });
+    composer.addEventListener("dragleave", function (ev) {
+      if (!ev.relatedTarget || !composer.contains(ev.relatedTarget)) { composer.classList.remove("dragover"); }
+    });
+    composer.addEventListener("drop", function (ev) {
+      ev.preventDefault();
+      composer.classList.remove("dragover");
+      if (ev.dataTransfer && ev.dataTransfer.files) { handleImageFiles(ev.dataTransfer.files); }
+    });
+    $("input").addEventListener("input", autosize);
+    $("input").addEventListener("keydown", function (ev) {
+      if (ev.keyCode === 13 && !ev.shiftKey) {
+        ev.preventDefault();
+        if (!streaming) { send(); }
+      }
+    });
+    xhr("GET", "/api/me", null, function (err, data) {
+      if (!err && data && data.user) { enterApp(data.user); }
+      else { showAuth(); }
+    });
+  }
+  try { init(); } catch (e) { showErr((e && e.message) ? e.message : String(e)); }
+})();
+</script>
+</body>
+</html>

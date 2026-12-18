@@ -1,0 +1,117 @@
+# Zielarchitektur: Chat-, Lern- und Code-Plattform
+
+## Entscheidungen
+
+- Ein gemeinsames Konto und eine Anmeldung für Chat, Lernen und Code; die Verläufe bleiben getrennt.
+- Lern-Websites sind öffentlich für jeden erreichbar, der den Link und Netzwerkzugriff hat. Vor dem Veröffentlichen muss die Anwendung deutlich warnen und bestätigen lassen, welche Inhalte öffentlich werden. Öffentliche Seiten werden nicht automatisch in einer öffentlichen Liste oder Suchmaschine veröffentlicht.
+- Lern-Websites erhalten einen dauerhaften Zufalls-Port aus `9000–9200`. Im Ruhezustand antwortet dieser Port mit einer Weiterleitung zu Port `8000`; dort kann die Website wieder gestartet werden. Beim Start wechselt derselbe Listener in den Website-Modus. Nach 30 Minuten ohne Seitenaufrufe wechselt er zurück in den Weiterleitungsmodus.
+- Damit der alte Direktlink nach dem Stop noch antworten kann, muss ein kleiner Listener auf dem Port bestehen bleiben. Er wird nicht beendet und anschließend neu gebunden; ein solcher Prozesswechsel wäre rennbedingungsanfällig. Funktional endet die Weiterleitung, sobald der Website-Modus aktiv ist.
+- Ein dauerhaft reservierter Port je Website bedeutet höchstens **201 gleichzeitig registrierte Websites** in diesem Portbereich. Website-Dateien und Einträge können erst nach Freigabe des zugehörigen Ports gelöscht werden.
+- Pro Datei gelten höchstens 50 MB. Die Anzahl der Dateien pro Chat erhält keine feste Grenze; begrenzter Datenträgerplatz wird mit einem sichtbaren Speicherfehler behandelt.
+- Der normale Chat begrenzt angehängte Bilder auf zusammen 16 MB pro Nachricht; die Bildanzahl selbst ist nicht fest begrenzt.
+- NVIDIA ist der einzige KI-Anbieter. Ein Modell wird nur für Aufgaben angeboten, deren API-Fähigkeit tatsächlich verfügbar ist. Bildgenerierung wird nur aktiviert, wenn ein passender NVIDIA-Endpunkt konfiguriert und erreichbar ist.
+
+## Bestand und Ausgangspunkt
+
+Die Anwendung ist derzeit ein Python-Modul mit drei `ThreadingHTTPServer`-Handlern: Chat auf `8000`, Lernen standardmäßig auf `8001` und Code standardmäßig auf `8002`. Konten, Sessions und normale Chats liegen in `chat.db`; Lern-Chats und Lern-Upload-Metadaten werden getrennt in `learn_chats.db`, Code-Chats in `code_chats.db` gespeichert ([server.py](./server.py)).
+
+Der normale Chat, die Lern-APIs und der Code-Bereich verwenden dieselbe Anmeldung aus `chat.db`. Normale, Lern- und Code-Chats bleiben getrennt und werden an `user_id` gebunden. Bestehende Code-Chats ohne Besitzer werden nur dann automatisch dem Konto zugeordnet, wenn genau ein Konto existiert; bei mehreren Konten bleiben sie verborgen, statt zwischen Konten offengelegt zu werden. Die Lernverläufe lassen sich laden, fortsetzen und löschen; Lern-Uploads sind an das Konto gebunden. Der Lern-Upload nimmt den Multipart-Request in den Speicher und begrenzt ihn auf 50 MB. PDF-, DOCX-, PPTX-, XLSX-, CSV- und Textdateien werden vor der Modellanfrage ausgelesen; Bilder werden bei Verfügbarkeit des Vision-Modells an Nemotron 3.5 Super VL gesendet. Scans ohne extrahierbaren PDF-Text werden ausdrücklich als nicht lesbar gemeldet. Die normalen Chat-Bilder sind auf zusammen 16 MB pro Nachricht begrenzt. Das Chat-Exportmenü erzeugt DOCX-, PPTX- und XLSX-Dateien. Lernanfragen, die ein PDF, Word-Dokument oder eine Präsentation erstellen sollen, erzeugen nach der Antwort automatisch eine formatierte Datei. Der gespeicherte Lerninhalt kann erneut exportiert werden; Binärdateien werden nicht dauerhaft auf dem Server gespeichert.
+
+Persönliche Profile, optionale Memory-Notizen, Feedback, importierte Skills und Artefaktverweise liegen in SQLite in `chat.db`. Personalisierung ist standardmäßig aus; beim Ausschalten werden Memory-Notiz und Feedback gelöscht. GitHub-Skills werden nur aus öffentlichen Repositories als begrenzte UTF-8-`SKILL.md` geladen und als Text gespeichert; Repository-Skripte werden nie ausgeführt. Die ausgewählten Skill-Inhalte sind pro Anfrage begrenzt und können System- oder Sicherheitsregeln nicht überschreiben. Code-APIs sind durch die gemeinsame Anmeldung geschützt und Code-Verläufe werden benutzergebunden gespeichert.
+
+Die Modellauswahl ist dynamisch: Der Server fragt den authentifizierten NVIDIA-API-Endpunkt `/v1/models` ab, testet Chat-Kandidaten und liefert das Ergebnis an die Auswahl in `index.html` und `code.html`. Nemotron 3.5 Super VL steht an erster Stelle der Empfehlungen und wird bei Bildnachrichten automatisch verwendet, sofern es im Live-Katalog verfügbar ist. Der öffentliche Katalog auf [build.nvidia.com/models](https://build.nvidia.com/models) enthält zusätzlich OCR-, Bild-, Video-, Audio- und Spezialmodelle. Ein Eintrag im öffentlichen Katalog beweist nicht, dass er für den API-Key über `/chat/completions` verfügbar ist.
+
+Der Hauptchat kann über denselben Pi-Websuchdienst aktuelle Internetquellen planen, suchen und lesen wie die Lern-KI. Suchstatus und Fortschritt erscheinen im Antwort-Stream; gefundene Quellen werden an den Modellkontext angehängt und als klickbare Quellenliste in der gespeicherten Antwort ausgegeben. Die bestehende Obergrenze von 50 Suchanfragen pro Prompt gilt auch hier.
+
+### Live-Diktat im Hauptchat und in der Lern-KI
+
+Beide Seiten nehmen Mikrofon-Audio im Browser als 16-kHz-Mono-PCM mit 16-Bit-Samples auf und übertragen kurze Chunks über authentifizierte, sitzungsgebundene Lern-API-Endpunkte. Der Pi kennzeichnet das Format explizit als `LINEAR_PCM` und streamt es mit `nvidia-riva-client` per TLS/gRPC an NVIDIA NVCF (`grpc.nvcf.nvidia.com:443`); der API-Key bleibt ausschließlich in `config.json` beziehungsweise der Server-Umgebung. Standardmäßig ist die NVIDIA-Function-ID für [Parakeet 1.1B RNNT Multilingual](https://build.nvidia.com/nvidia/parakeet-1_1b-rnnt-multilingual-asr) hinterlegt; `NVIDIA_ASR_FUNCTION_ID` kann in `config.json` oder als Umgebungsvariable angepasst werden. Die Streaming-Anfrage benötigt einen vom Modell unterstützten Sprachcode; standardmäßig wird `de-DE` verwendet. `NVIDIA_ASR_LANGUAGE_CODE` kann in `config.json` oder als Umgebungsvariable auf einen anderen unterstützten Code gesetzt werden. Audio und Transkript werden vom Diktat-Endpunkt nicht in der Chat-Datenbank gespeichert; erst beim Senden wird der übernommene Text Teil einer normalen Chat- oder Lernanfrage. Sitzungen sind auf 15 Minuten und 32 MB Audio begrenzt.
+
+Der Browser gestattet Mikrofonzugriff nur auf einem sicheren Ursprung. Läuft der Browser auf demselben Gerät wie der Server, gilt `localhost` als sicher und kann ohne Zertifikat verwendet werden. Beim Zugriff von einem anderen Gerät über die LAN-IP oder einen Hostnamen blockiert der Browser Mikrofonzugriff über HTTP; dafür ist HTTPS mit einem auf diesem Gerät vertrauenswürdigen Zertifikat erforderlich. Werden `TLS_CERT_FILE` und `TLS_KEY_FILE` gemeinsam gesetzt, startet der Pi alle drei HTTP-Dienste mit HTTPS auf ihren bisherigen Ports; relative Zertifikatspfade beziehen sich auf das Verzeichnis von `server.py`. `TLS_HOST` ist der im Browser aufzurufende Hostname und muss zum vertrauenswürdigen Zertifikat passen. Ohne diese TLS-Konfiguration bleibt der bisherige HTTP-Betrieb unverändert; Diktat ist dann nur über einen sicheren Ursprung wie `localhost` verfügbar.
+
+### Skills, Personalisierung und Artefakte
+
+Hauptchat, Lern-KI und Code-Bereich bieten eigene Skill-Modi sowie den Zugriff auf die persönliche, benutzergebundene Skill-Bibliothek. Pro Chat können mehrere Skills aktiviert werden; die Auswahl wird im jeweiligen SQLite-Chatdatensatz gespeichert, beim Wiederöffnen geladen und bei jeder Nachricht gemeinsam in den Modellkontext eingefügt. Zusammen dürfen die ausgewählten Skill-Anweisungen höchstens 64 KB umfassen. Eingebaute Modi umfassen Web-Recherche/Reiseplanung, Lerncoach/Lernzettel und Code-Erklärung/Review. Die Reiseplanung löst die Pi-Websuche ausdrücklich aus. Ein öffentlicher GitHub-Link wird auf Besitzer/Repository geprüft; mehrere `SKILL.md`-Dateien müssen über ihren Pfad ausgewählt werden. Im Profil können Anzeigename und optionale Memory-Notiz gepflegt werden. Erst nach ausdrücklicher Einwilligung werden Memory und Daumenbewertungen zur Anpassung von Antwortstil und Lern-/Präsentationsausgaben herangezogen; Opt-out löscht Feedback und Memory, Profile können zurückgesetzt werden. Die Artefaktbibliothek speichert benutzergebundene Verweise auf Antworten, recherchierte Quellen und lizenzierte Bilder. Ein Bibliothekseintrag öffnet den zugehörigen Chat oder die Quelle; Lern-Dokumente können dort erneut als Datei erzeugt werden. Der Server implementiert derzeit keine Bild- oder Videogenerierung: Vision-Modelle analysieren Bilder, und Präsentationen können lizenzierte Webbilder einbetten.
+
+## Zielbild
+
+```text
+Browser
+  ├─ Chat 8000 ─────┐
+  ├─ Lernen 8001 ───┼── gemeinsame Authentifizierung / API-Schicht
+  ├─ Code 8002 ─────┘        ├─ chat.db: Konten, Sessions, normale Chats
+  │                          ├─ learn_chats.db: getrennte Lernverläufe,
+  │                          │                  Lern-Upload-Metadaten
+  │                          ├─ code_chats.db: Code-Verläufe mit user_id
+  │                          ├─ private Dateispeicherung + Verarbeitungswarteschlange
+  │                          ├─ NVIDIA-Chat-/Vision-Adapter
+  │                          ├─ NVIDIA-Bildgenerierungsadapter
+  │                          └─ Dokument-Export (PDF, DOCX, XLSX)
+  └─ Website-Port 9000–9200 ─ Port-Supervisor
+                                ├─ aktiv: nur veröffentlichte statische Website
+                                └─ inaktiv: Weiterleitung zu 8000 mit Neustartmöglichkeit
+```
+
+Die Anwendung bleibt zunächst ein modularer Monolith. Die Port-Supervisoren sind klar abgegrenzte Komponenten, aber es ist kein zusätzlicher Microservice-Stack nötig. Generierte Websites werden als statische Dateien ausgeliefert; generierter Python-, Shell- oder sonstiger Server-Code wird nicht ausgeführt.
+
+## Daten- und Verarbeitungsschnittstellen
+
+### Anmeldung und getrennte Verläufe
+
+- Ein gemeinsamer Authentifizierungsdienst liest die bestehende Session aus `chat.db` und schützt alle schreibenden sowie privaten Lese-APIs auf allen drei App-Ports.
+- Normale Chats behalten ihre bestehenden Tabellen. Lern-Chats liegen in `learn_chats.db` und Code-Chats in `code_chats.db`. Alle drei Bereiche prüfen bei Laden, Fortsetzen, Auflisten und Speichern den Eigentümer. Persönliche Skills, Opt-in-Profil, Feedback und Artefaktverweise werden in `chat.db` gespeichert.
+- Uploads, generierte Dateien und Lern-Websites werden einem Benutzer und einem Chat zugeordnet. IDs allein sind keine Berechtigung.
+- Die aktuellen Ports teilen Browser-Cookies beim gleichen Hostnamen, weil Cookies nicht nach Port isoliert sind. Lernen und Code prüfen die vollständige Origin einschließlich Schema und Port; der Hauptchat vergleicht derzeit nur den Hostnamen. Eine einheitliche vollständige Origin-Prüfung und zusätzlicher CSRF-Schutz bleiben offen. Ein öffentlicher Website-Port erhält keine Chat- oder Dateischnittstellen und protokolliert keine Cookie-Header.
+
+### Uploads, Analyse und Dateien
+
+1. Der Browser lädt jede Datei einzeln oder in begrenzten Chunks hoch; der Server streamt in ein privates Verzeichnis statt den gesamten Request zu puffern.
+2. Der Server prüft Dateigröße je Datei, Dateisignatur, erlaubte Typen und Benutzerbesitz. Dateinamen werden nie als Pfad verwendet. ZIP-basierte Formate werden gegen übergroße entpackte Inhalte geschützt.
+3. Ein persistenter Verarbeitungsstatus unterscheidet `uploaded`, `processing`, `ready` und `failed`. Fehler bleiben für den Nutzer sichtbar.
+4. Extraktionsadapter lesen Bilder (OCR), PDF, DOCX und XLSX. Nicht unterstützte Formate werden nicht ausgeführt; die Oberfläche meldet klar, ob nur Speicherung/Download oder Analyse unterstützt wird.
+5. Text wird abschnittsweise indexiert und passend zur Frage abgerufen. Große Dokumente und viele Bilder werden nicht ungekürzt in eine einzelne Modellanfrage gepackt.
+6. Bildanfragen verwenden nur einen als Vision-fähig markierten und über den vorgesehenen NVIDIA-Endpunkt verfügbaren Modus. Wenn das Modell Bilder nicht unterstützt, wird OCR als gekennzeichneter Ersatz verwendet oder die Analyse mit einer klaren Meldung abgebrochen.
+7. Nutzende werden vor dem Senden von Datei-/Bildinhalten an NVIDIA darauf hingewiesen. API-Schlüssel bleiben ausschließlich serverseitig.
+
+Pro Datei gilt 50 MB; es gibt keine zusätzliche feste Dateianzahl pro Chat. Festplattenmangel wird vor bzw. während des Schreibens abgefangen und als Fehler gemeldet. Uploads werden nicht stillschweigend verworfen.
+
+### Modellkatalog und Fähigkeiten
+
+- **Chat/Vision:** Der authentifizierte `/v1/models`-Endpunkt plus erfolgreicher Aufgabentest ist die Quelle für tatsächlich nutzbare Chatmodelle. Ein explizites Fähigkeitenregister unterscheidet Text, Bild-/Videoeingabe und Ausgabeformate; Modellnamen oder Teilzeichenfolgen sind kein Fähigkeitstest.
+- **Bildgenerierung:** Ein separater NVIDIA-Adapter verwendet den jeweiligen Modell-Endpunkt und dessen Request-/Response-Schema. Die aktuelle Chat-Completions-Route reicht dafür nicht aus. Beispielsweise dokumentiert NVIDIA für [Nemotron 3.5 Super VL](https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b) Bild-/Videoeingabe und Textausgabe; [Cosmos3 Nano](https://build.nvidia.com/nvidia/cosmos3-nano) dokumentiert einen eigenen NVIDIA-Endpunkt und Bild-/Videogenerierung. Beides muss zusätzlich mit dem eingesetzten Key/Endpunkt verifiziert werden.
+- Der öffentliche Katalog ist Produktinformation, kein Laufzeit-Verfügbarkeitsnachweis. Die HTML-Oberflächen erhalten Modelllisten weiterhin über die Server-API und enthalten keine API-Schlüssel oder statischen Annahmen über die Account-Verfügbarkeit.
+
+### Exporte
+
+Implementiert sind Export-Endpunkte für DOCX, PPTX und XLSX im normalen Chat sowie PDF-, DOCX- und PPTX-Exporte im Lernbereich. Die erzeugten Binärdateien werden nicht dauerhaft gespeichert; der gespeicherte Dokumentinhalt kann erneut exportiert werden. Die Artefaktbibliothek speichert persönliche Verweise auf Antworten, Recherchequellen und Bilder und öffnet die zugehörigen Chats oder externen Quellen. Es werden keine Bild-/Videodateien generiert oder dauerhaft gehostet. Der Code-Assistent kann Office-Dateien direkt im Arbeitsverzeichnis erstellen.
+
+**PowerPoint-Design:** Das separate Modul [pptx_design.py](./pptx_design.py) wählt aus 60 Farbstilen oder einem eigenen Farbkonzept und ordnet den Folien inhaltsbezogen unterschiedliche Layouts zu (u. a. Titel, Agenda, Abschnitte, Karten, Vergleich, Prozess, Kennzahlen, Zitat, Tabelle und Diagramm). Längere Präsentationen werden bei Bedarf aufgeteilt; Folienlayouts und helle/dunkle Flächen variieren, ohne die Lesbarkeit zu verlieren. Onlinebilder samt Lizenzhinweisen und anklickbare Quellen bleiben Teil des Exports. Folge-Prompts im bestehenden Präsentationschat können das vollständige Deck überarbeiten und erneut als PPTX exportieren. Folienübergänge (Überblenden/Schieben) sind unterstützt; Objektanimationen sind nicht umgesetzt. PDF- und Word-Exporte bleiben davon unabhängig.
+
+**Internetrecherche für Lernantworten und Präsentationen:** Bei ausdrücklich gewünschter Web-/Internetrecherche wird die Suche weiterhin sofort ausgelöst. Dafür formuliert ein kurzer NVIDIA-Auftrag gezielt Suchanfragen aus der letzten Nutzernachricht; die konkrete Entscheidung „Websuche ja/nein“ entfällt. Bei jeder PowerPoint werden zusätzlich thematisch passende Wikimedia-Commons-Bildsuchanfragen verlangt; Folgeanfragen können das Thema aus dem vorhandenen Deck-Kontext beziehen. Gibt das Antwortmodell trotz verfügbarer Bilder keine Bildmarkierungen aus, ordnet der PPTX-Export die gefundenen Bilder automatisch passenden, nicht tabellarischen Folien zu. Bei übrigen Lernanfragen entscheidet ein zusätzlicher Aufruf des ausgewählten NVIDIA-Modells, ob Webquellen hilfreich sind und formuliert gegebenenfalls Suchanfragen. Bei Problemen mit der erzwungenen Suchplanung wird nicht stillschweigend beendet: Die letzte Nutzeranfrage dient als begrenzter Such-Fallback. Der Pi-Server liest Suchtreffer aus der Bing-Websuche aus; CAPTCHA-, Sperr- und unbekannte Antwortseiten werden als Fehler statt als echte Nulltreffer protokolliert. Bis zu 50 gefundene Webseiten werden zusätzlich mit Zeitlimit, einem Größenlimit von 8 MB pro Seite und Schutz vor privaten oder internen Netzwerkzielen abgerufen; aus jeder Seite werden bis zu 10.000 Zeichen lesbarer Text dem Antwortmodell als nicht vertrauenswürdige Quelle mitgegeben. Pro Prompt sind höchstens 50 Web- und Bildsuchen zusammen zugelassen; höchstens fünf Anfragen laufen gleichzeitig. Such- und Seitenabrufstatus werden als JSON-Zeilen in `suche.log` protokolliert; die Datei wird nicht versioniert. Die Oberfläche zeigt gefaltete Internetquellen und Recherchefehler. PPTX-Exporte übernehmen Wikimedia-Commons-Bilder mit Urheber-/Lizenzhinweis und ergänzen eine Quellenfolie mit anklickbaren Links. Bild-URLs werden auf Wikimedia-Uploads beschränkt und die Bildformate/-größen vor dem Einbetten geprüft.
+
+### Lern-Websites und Ports
+
+- Website-Metadaten enthalten Eigentümer, zufällige öffentliche ID, zugewiesenen Port, Veröffentlichungsstatus, Dateipfad und letzte Aktivität.
+- Ports werden durch Binden eines Sockets reserviert, nicht durch eine vorherige freie-Port-Abfrage; dadurch wird ein Doppelbelegungsrennen vermieden.
+- Der Port-Supervisor liefert im aktiven Modus nur Dateien aus dem zugehörigen Website-Verzeichnis aus. Pfad-Traversal, Symlinks außerhalb des Website-Verzeichnisses, ausführbare Serverdateien und API-Routen werden abgewiesen.
+- Öffentliche Seiten erhalten `X-Robots-Tag: noindex`; die zufällige URL ist kein Ersatz für die bewusste Veröffentlichungsbestätigung.
+- Nach 30 Minuten ohne erfolgreiche Seiten-/Asset-Anfrage schaltet der Supervisor in den Weiterleitungsmodus. Port `8000` zeigt die Website und eine Start-Aktion; Start schaltet den Port wieder auf Website-Auslieferung. Die Registerkarte „Lernen“ listet die eigenen Websites mit Status und Neustart.
+- Unbekannte oder nicht zugeordnete Ports können nur dann zu `8000` weiterleiten, wenn dort ein Listener aktiv ist. Nach Ausfall des gesamten Servers kann kein Port einen Redirect liefern.
+- „Öffentlich“ bedeutet: ohne Anmeldung abrufbar, sofern Netzwerk, Firewall und Router den Host/Port erreichbar machen. Für weltweite Erreichbarkeit sind zusätzlich DNS, HTTPS und eine entsprechende Firewall-/Router-Konfiguration nötig.
+
+## Phasen zur Umsetzung
+
+1. **Sicherheit und Identität:** NVIDIA-Schlüssel serverseitig konfigurieren; Session-/Origin-/CSRF-Schutz weiter vereinheitlichen; prüfen, ob alte unzugeordnete Code-Chats bei mehreren Konten sicher migriert werden können.
+2. **Dateipipeline:** Streaming-Upload mit 50 MB je Datei, Besitz-/Typprüfung, persistente Upload-Metadaten, Extraktion für Bilder/PDF/DOCX/XLSX und sichtbare Verarbeitungsfehler.
+3. **Lernverläufe und Modellfähigkeiten:** persistente, getrennte Lern-Chats; sichere Einbindung extrahierter Inhalte; Vision-fähige NVIDIA-Modelle und dokumentierte Aufgabentests.
+4. **Ergebnisse:** authentifizierte PDF-/Word-/Excel-Downloads; NVIDIA-Bildgenerierung nur über getestete, konfigurierte NVIDIA-Endpunkte.
+5. **Website-Lifecycle:** statische Veröffentlichung mit Bestätigungsdialog, Portreservierung 9000–9200, Supervisor/Weiterleitung, 30-Minuten-Idle-Schaltung sowie Liste/Neustart in „Lernen“.
+6. **Abnahme:** Migration vorhandener Daten; Tests für Benutzergrenzen, ungültige Dateien, Fehler bei vollem Datenträger, Modell-Endpunkte, Exportdateien, Portkollisionen, Idle-Übergang, Neustart und öffentliche Zugriffe.
+
+## Verifizierungsstand
+
+- Die Server-Regressionstests liefen erfolgreich: **62/62 bestanden**. Tests prüfen Anmeldung, getrennte und benutzergebundene Chats, Profil-Opt-in/Opt-out, Skill-Besitz, Artefaktzugriff, Feedback-Personalisierung sowie PDF-, DOCX- und PPTX-Exporte. Mock-Tests prüfen außerdem wechselnde PPTX-Themes und Layouts, die 50-Suchen-Grenze, erzwungene explizite Suchen, das Suchprotokoll, Quellenpersistenz und eingebettete Wikimedia-Bilder. Der Testlauf verwendet keine echten NVIDIA- oder Suchmaschinen-Aufrufe.
+- Ein isolierter Mock-Test bestätigte, dass ein Visionmodell nur nach erfolgreichem Chat-Aufgabentest in der Chat-Auswahl bleibt und ein Bildgenerierungsmodell nicht fälschlich als Chatmodell erscheint.
+- Die offizielle NVIDIA-Modellübersicht und die Modellseiten für Vision sowie Bild-/Videogenerierung wurden gelesen.
+- Es wurde kein echter NVIDIA-API-Aufruf ausgeführt. Damit sind API-Key-Zugriff, Account-Verfügbarkeit und Bildübertragung an den NVIDIA-Endpunkt noch nicht live bestätigt.
+- Der eingebettete NVIDIA-Schlüssel wurde aus `server.py` entfernt. `config.json` wird beim Start um `NVIDIA_API_KEY`, `NVIDIA_ASR_FUNCTION_ID`, `TLS_CERT_FILE`, `TLS_KEY_FILE` und `TLS_HOST` ergänzt; der Server liest den API-Key und die Function-ID mit Umgebungsvariable als Fallback. `config.json` ist in `.gitignore` eingetragen. Vor einem Live-Test muss der bisherige Schlüssel rotiert und ein neuer lokal konfiguriert werden. Der Schlüsselwert wird hier absichtlich nicht wiedergegeben.
