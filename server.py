@@ -32,6 +32,7 @@ import difflib
 import importlib
 import queue
 import ssl
+import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 import urllib.error
 import urllib.request
@@ -48,6 +49,9 @@ CODE_DB_PATH = os.path.join(BASE_DIR, "code_chats.db")
 INDEX_PATH = os.path.join(BASE_DIR, "index.html")
 LERN_PATH = os.path.join(BASE_DIR, "lern.html")
 CODE_HTML = os.path.join(BASE_DIR, "code.html")
+UI_CONFIG_PATH = os.path.join(BASE_DIR, "ui_config.json")
+UI_MANAGE_PATH = os.path.join(BASE_DIR, "manage.html")
+UI_SCRIPT_PATH = os.path.join(BASE_DIR, "openchat-ui.js")
 ZIP_PATH = os.path.join(BASE_DIR, "pi-chat.zip")
 CACHE_PATH = os.path.join(BASE_DIR, "models_cache.json")
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
@@ -56,6 +60,13 @@ NVIDIA_BASE = "https://integrate.api.nvidia.com/v1"
 NVIDIA_ASR_HOST = "grpc.nvcf.nvidia.com:443"
 NVIDIA_ASR_DEFAULT_FUNCTION_ID = "71203149-d3b7-4460-8231-1be2543a1fca"
 CHAT_PORT = 8000
+UI_CONFIG_MAX_BYTES = 256 * 1024
+UI_SVG_MAX_BYTES = 16 * 1024
+UI_ICON_PAGES = (("chat", INDEX_PATH), ("learn", LERN_PATH), ("code", CODE_HTML))
+UI_ICON_LOCK = threading.RLock()
+UI_CONFIG_LOCK = threading.RLock()
+_UI_ICON_CATALOG_CACHE = None
+_UI_ICON_CATALOG_SIGNATURE = None
 SESSION_AGE = 30 * 24 * 3600
 PBKDF2_ITER = 200000
 MODEL_CACHE_TTL = 12 * 3600
@@ -80,6 +91,599 @@ DICTATION_MAX_SESSIONS = 32
 DICTATION_SESSION_TTL = 30 * 60
 VISION_MODEL_ID = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 VISION_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+
+
+def _default_navigation_icons():
+    return {
+        "settings": {
+            "outline": (
+                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+                'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+                '<circle cx="12" cy="12" r="3"/>'
+                '<path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.6 2.8-.2-.1a1.7 1.7 0 0 0-1.9.3l-.2.1h-3.2l-.1-.2a1.7 1.7 0 0 0-1.5-1.1h-.2l-2.8-1.6.1-.2a1.7 1.7 0 0 0-.3-1.9l-.1-.2v-3.2l.2-.1a1.7 1.7 0 0 0 1.1-1.5v-.2l1.6-2.8.2.1a1.7 1.7 0 0 0 1.9-.3l.2-.1h3.2l.1.2a1.7 1.7 0 0 0 1.5 1.1h.2l2.8 1.6-.1.2a1.7 1.7 0 0 0 .3 1.9l.1.2v3.2z"/>'
+                '</svg>'
+            ),
+            "filled": (
+                '<svg viewBox="0 0 24 24" fill="currentColor">'
+                '<path d="M19.4 13.5a1.7 1.7 0 0 0 .3 1.9l.1.2-1.6 2.8-.2-.1a1.7 1.7 0 0 0-1.9.3l-.2.1h-3.2l-.1-.2a1.7 1.7 0 0 0-1.5-1.1h-.2l-2.8-1.6.1-.2a1.7 1.7 0 0 0-.3-1.9l-.1-.2v-3.2l.2-.1a1.7 1.7 0 0 0 1.1-1.5v-.2l1.6-2.8.2.1a1.7 1.7 0 0 0 1.9-.3l.2-.1h3.2l.1.2a1.7 1.7 0 0 0 1.5 1.1h.2l2.8 1.6-.1.2a1.7 1.7 0 0 0-.3 1.9l-.1.2v3.2z"/>'
+                '<circle cx="14" cy="12" r="2.4" fill="none"/>'
+                '</svg>'
+            ),
+        },
+        "account": {
+            "outline": (
+                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+                'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+                '<circle cx="12" cy="8" r="3.5"/>'
+                '<path d="M5 20a7 7 0 0 1 14 0"/></svg>'
+            ),
+            "filled": (
+                '<svg viewBox="0 0 24 24" fill="currentColor">'
+                '<circle cx="12" cy="8" r="3.5"/>'
+                '<path d="M5 20a7 7 0 0 1 14 0z"/></svg>'
+            ),
+        },
+        "learn": {
+            "outline": (
+                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+                'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+                '<path d="M3 5.5c3.4-.8 6.4-.2 9 1.8v12c-2.6-2-5.6-2.6-9-1.8z"/>'
+                '<path d="M21 5.5c-3.4-.8-6.4-.2-9 1.8v12c2.6-2 5.6-2.6 9-1.8z"/>'
+                '</svg>'
+            ),
+            "filled": (
+                '<svg viewBox="0 0 24 24" fill="currentColor">'
+                '<path d="M3 5.5c3.4-.8 6.4-.2 9 1.8v12c-2.6-2-5.6-2.6-9-1.8z"/>'
+                '<path d="M21 5.5c-3.4-.8-6.4-.2-9 1.8v12c2.6-2 5.6-2.6 9-1.8z"/>'
+                '</svg>'
+            ),
+        },
+        "code": {
+            "outline": (
+                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+                'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+                '<path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>'
+            ),
+            "filled": (
+                '<svg viewBox="0 0 24 24" fill="currentColor">'
+                '<path d="m8 6-6 6 6 6 1.4-1.4L4.8 12l4.6-4.6zM16 6l-1.4 1.4 4.6 4.6-4.6 4.6L16 18l6-6zM13 3l-4 18h2l4-18z"/>'
+                '</svg>'
+            ),
+        },
+    }
+
+
+def default_ui_config():
+    icons = _default_navigation_icons()
+    navigation = [
+        {"id": "settings", "label": "Einstellungen", "target": "settings",
+         "visible": True, "outlineSvg": icons["settings"]["outline"],
+         "filledSvg": icons["settings"]["filled"]},
+        {"id": "account", "label": "Account", "target": "account",
+         "visible": True, "outlineSvg": icons["account"]["outline"],
+         "filledSvg": icons["account"]["filled"]},
+        {"id": "learn", "label": "Lernen", "target": "learn",
+         "visible": True, "outlineSvg": icons["learn"]["outline"],
+         "filledSvg": icons["learn"]["filled"]},
+        {"id": "code", "label": "Code", "target": "code",
+         "visible": True, "outlineSvg": icons["code"]["outline"],
+         "filledSvg": icons["code"]["filled"]},
+    ]
+    return {
+        "version": 1,
+        "navigation": navigation,
+        "motion": {
+            "enabled": True,
+            "duration": 180,
+            "easing": "ease-out",
+            "sections": {
+                "navigation": True,
+                "icons": True,
+                "sidebar": True,
+                "dialogs": True,
+                "messages": True,
+            },
+        },
+        "icons": {},
+    }
+
+
+_UI_SVG_ELEMENTS = {
+    "svg", "g", "path", "circle", "rect", "line", "polyline", "polygon",
+    "ellipse", "title",
+}
+_UI_SVG_ATTRIBUTES = {
+    "viewBox", "width", "height", "x", "y", "x1", "x2", "y1", "y2",
+    "cx", "cy", "r", "rx", "ry", "d", "points", "fill", "fill-rule",
+    "clip-rule", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin",
+    "stroke-dasharray", "stroke-dashoffset", "opacity", "fill-opacity",
+    "stroke-opacity", "transform", "class", "aria-hidden", "aria-label",
+}
+_UI_SVG_NUMBER = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?%?$")
+_UI_SVG_COLOR = re.compile(
+    r"^(?:none|currentColor|#[0-9a-fA-F]{3,8}|[a-zA-Z]{1,24})$"
+)
+
+
+def _ui_svg_attr_is_valid(name, value):
+    if len(value) > 4096 or any(ord(char) < 32 and char not in "\t\n\r" for char in value):
+        return False
+    if re.search(r"(?i)(?:url\s*\(|javascript:|data:|https?:|file:|<|>)", value):
+        return False
+    if name in ("fill", "stroke"):
+        return bool(_UI_SVG_COLOR.fullmatch(value))
+    if name == "viewBox":
+        parts = value.replace(",", " ").split()
+        return len(parts) == 4 and all(_UI_SVG_NUMBER.fullmatch(part) for part in parts)
+    if name in {
+        "width", "height", "x", "y", "x1", "x2", "y1", "y2", "cx", "cy",
+        "r", "rx", "ry", "stroke-width", "stroke-dashoffset", "opacity",
+        "fill-opacity", "stroke-opacity",
+    }:
+        return bool(_UI_SVG_NUMBER.fullmatch(value))
+    if name in ("fill-rule", "clip-rule"):
+        return value in ("nonzero", "evenodd")
+    if name == "stroke-linecap":
+        return value in ("butt", "round", "square")
+    if name == "stroke-linejoin":
+        return value in ("miter", "round", "bevel")
+    if name == "stroke-dasharray":
+        return bool(re.fullmatch(r"[0-9eE+.,% -]{1,100}", value))
+    if name == "d":
+        return bool(re.fullmatch(r"[MmLlHhVvCcSsQqTtAaZz0-9eE+.,\- ]{1,4096}", value))
+    if name == "points":
+        return bool(re.fullmatch(r"[0-9eE+.,\- ]{1,1024}", value))
+    if name == "transform":
+        return bool(re.fullmatch(
+            r"(?:matrix|translate|scale|rotate|skewX|skewY)\([0-9eE+.,\- ]+\)(?:\s+"
+            r"(?:matrix|translate|scale|rotate|skewX|skewY)\([0-9eE+.,\- ]+\))*",
+            value,
+        ))
+    if name == "class":
+        return bool(re.fullmatch(r"[A-Za-z0-9 _-]{0,80}", value))
+    if name == "aria-hidden":
+        return value in ("true", "false")
+    if name == "aria-label":
+        return len(value) <= 120 and not re.search(r"[\r\n]", value)
+    return False
+
+
+def sanitize_ui_svg(markup):
+    if not isinstance(markup, str) or not markup.strip():
+        raise ValueError("SVG ist leer.")
+    if len(markup.encode("utf-8")) > UI_SVG_MAX_BYTES:
+        raise ValueError("SVG überschreitet die zulässige Größe.")
+    if re.search(r"(?i)<!DOCTYPE|<!ENTITY", markup):
+        raise ValueError("DTD- und Entity-Deklarationen sind nicht erlaubt.")
+    try:
+        source_root = ET.fromstring(markup)
+    except ET.ParseError as error:
+        raise ValueError("SVG ist syntaktisch ungültig.") from error
+
+    def local_name(tag):
+        return tag.rsplit("}", 1)[-1] if "}" in tag else tag
+
+    if local_name(source_root.tag) != "svg":
+        raise ValueError("Der SVG-Wurzelknoten muss <svg> sein.")
+    element_count = [0]
+
+    def clean_node(source, depth):
+        name = local_name(source.tag)
+        if name not in _UI_SVG_ELEMENTS or depth > 12:
+            raise ValueError("SVG enthält ein nicht unterstütztes Element.")
+        element_count[0] += 1
+        if element_count[0] > 256:
+            raise ValueError("SVG enthält zu viele Elemente.")
+        clean = ET.Element(name)
+        for attr_name, value in source.attrib.items():
+            clean_attr = local_name(attr_name)
+            if clean_attr not in _UI_SVG_ATTRIBUTES or not _ui_svg_attr_is_valid(
+                clean_attr, value
+            ):
+                raise ValueError("SVG enthält ein nicht unterstütztes Attribut.")
+            clean.set(clean_attr, value)
+        if name == "title":
+            if len(source.text or "") > 120 or len(source):
+                raise ValueError("SVG-Titel ist ungültig.")
+            clean.text = source.text or ""
+        else:
+            if source.text and source.text.strip():
+                raise ValueError("SVG-Textknoten sind nicht erlaubt.")
+            for child in list(source):
+                if child.tail and child.tail.strip():
+                    raise ValueError("SVG-Textknoten sind nicht erlaubt.")
+                clean.append(clean_node(child, depth + 1))
+        return clean
+
+    cleaned = clean_node(source_root, 0)
+    return ET.tostring(cleaned, encoding="unicode", short_empty_elements=True)
+
+
+class _UIIconCatalogParser(HTMLParser):
+    _void_tags = {
+        "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+        "meta", "param", "source", "track", "wbr",
+    }
+
+    def __init__(self, page, source):
+        HTMLParser.__init__(self, convert_charrefs=True)
+        self.page = page
+        self.source = source
+        self.icons = []
+        self.stack = []
+        self.line_offsets = [0]
+        for line in source.splitlines(True):
+            self.line_offsets.append(self.line_offsets[-1] + len(line))
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag.lower() == "svg":
+            line, column = self.getpos()
+            offset = self.line_offsets[line - 1] + column
+            tail = self.source[offset:]
+            closing = re.search(r"</svg\s*>", tail, re.IGNORECASE)
+            if closing:
+                raw_svg = tail[:closing.end()]
+            else:
+                self_closing = re.match(r"<svg\b[^>]*?/>", tail, re.IGNORECASE | re.DOTALL)
+                raw_svg = self_closing.group(0) if self_closing else "<svg></svg>"
+            context = next(
+                (entry for entry in reversed(self.stack)
+                 if entry[0] in ("button", "a", "label")),
+                None,
+            )
+            label = ""
+            if context:
+                context_attrs = context[1]
+                label = (
+                    context_attrs.get("aria-label")
+                    or context_attrs.get("title")
+                    or context_attrs.get("id")
+                    or ""
+                )
+            if not label:
+                label = attributes.get("aria-label") or attributes.get("title") or ""
+            ordinal = len(self.icons) + 1
+            if not label:
+                label = "%s icon %d" % (self.page.capitalize(), ordinal)
+            category = context[1].get("class", "") if context else ""
+            self.icons.append({
+                "id": "%s:%04d" % (self.page, ordinal),
+                "page": self.page,
+                "name": label[:120],
+                "category": str(category)[:80],
+                "sourceSvg": raw_svg,
+            })
+        if tag.lower() not in self._void_tags:
+            self.stack.append((tag.lower(), attributes))
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        self.handle_endtag(tag)
+
+    def handle_endtag(self, tag):
+        lowered = tag.lower()
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index][0] == lowered:
+                del self.stack[index:]
+                return
+
+
+def build_ui_icon_catalog():
+    global _UI_ICON_CATALOG_CACHE, _UI_ICON_CATALOG_SIGNATURE
+    signature = []
+    for page, path in UI_ICON_PAGES:
+        try:
+            stat = os.stat(path)
+            signature.append((page, path, stat.st_mtime_ns, stat.st_size))
+        except OSError:
+            signature.append((page, path, None, None))
+    signature = tuple(signature)
+    with UI_ICON_LOCK:
+        if signature == _UI_ICON_CATALOG_SIGNATURE and _UI_ICON_CATALOG_CACHE is not None:
+            return [dict(item) for item in _UI_ICON_CATALOG_CACHE]
+        icons = []
+        for page, path in UI_ICON_PAGES:
+            try:
+                with open(path, "r", encoding="utf-8") as file:
+                    source = file.read()
+            except OSError as error:
+                raise RuntimeError("UI-Oberfläche fehlt: %s" % path) from error
+            parser = _UIIconCatalogParser(page, source)
+            parser.feed(source)
+            parser.close()
+            icons.extend(parser.icons)
+        _UI_ICON_CATALOG_CACHE = icons
+        _UI_ICON_CATALOG_SIGNATURE = signature
+        return [dict(item) for item in icons]
+
+
+def _default_navigation():
+    return default_ui_config()["navigation"]
+
+
+def validate_ui_config(data):
+    if not isinstance(data, dict) or set(data) != {
+        "version", "navigation", "motion", "icons",
+    }:
+        raise ValueError("UI-Konfiguration hat ein ungültiges Format.")
+    if data["version"] != 1:
+        raise ValueError("UI-Konfigurationsversion wird nicht unterstützt.")
+    if not isinstance(data["navigation"], list) or len(data["navigation"]) != 4:
+        raise ValueError("Die Mobile-Navigation muss genau vier Einträge enthalten.")
+    known_ids = {"settings", "account", "learn", "code"}
+    navigation = []
+    seen = set()
+    for item in data["navigation"]:
+        if not isinstance(item, dict) or set(item) != {
+            "id", "label", "target", "visible", "outlineSvg", "filledSvg",
+        }:
+            raise ValueError("Ein Navigationseintrag ist ungültig.")
+        item_id = item["id"]
+        if item_id not in known_ids or item_id in seen:
+            raise ValueError("Navigationseintrag hat eine unbekannte oder doppelte ID.")
+        seen.add(item_id)
+        label = item["label"]
+        if (not isinstance(label, str) or not label.strip() or len(label) > 28
+                or any(ord(char) < 32 for char in label)):
+            raise ValueError("Navigationsbeschriftungen müssen 1–28 Zeichen lang sein.")
+        if item["target"] not in known_ids:
+            raise ValueError("Navigationsziel ist nicht zulässig.")
+        if not isinstance(item["visible"], bool):
+            raise ValueError("Sichtbarkeit muss ein Boolean sein.")
+        outline = sanitize_ui_svg(item["outlineSvg"])
+        filled = sanitize_ui_svg(item["filledSvg"])
+        navigation.append({
+            "id": item_id,
+            "label": label.strip(),
+            "target": item["target"],
+            "visible": item["visible"],
+            "outlineSvg": outline,
+            "filledSvg": filled,
+        })
+    if seen != known_ids:
+        raise ValueError("Alle vier Navigationseinträge müssen vorhanden sein.")
+
+    motion = data["motion"]
+    motion_sections = {"navigation", "icons", "sidebar", "dialogs", "messages"}
+    if not isinstance(motion, dict) or set(motion) != {
+        "enabled", "duration", "easing", "sections",
+    }:
+        raise ValueError("Animationseinstellungen sind ungültig.")
+    if not isinstance(motion["enabled"], bool):
+        raise ValueError("Animationsstatus muss ein Boolean sein.")
+    duration = motion["duration"]
+    if isinstance(duration, bool) or not isinstance(duration, int) or not 0 <= duration <= 600:
+        raise ValueError("Animationsdauer muss zwischen 0 und 600 ms liegen.")
+    if motion["easing"] not in ("linear", "ease", "ease-in", "ease-out", "ease-in-out"):
+        raise ValueError("Animationskurve ist nicht zulässig.")
+    sections = motion["sections"]
+    if (not isinstance(sections, dict) or set(sections) != motion_sections
+            or any(not isinstance(value, bool) for value in sections.values())):
+        raise ValueError("Animationsbereiche sind ungültig.")
+
+    icon_overrides = data["icons"]
+    if not isinstance(icon_overrides, dict) or len(icon_overrides) > 1000:
+        raise ValueError("Icon-Änderungen sind ungültig.")
+    known_icon_ids = {item["id"] for item in build_ui_icon_catalog()}
+    normalized_icons = {}
+    for icon_id, override in icon_overrides.items():
+        if icon_id not in known_icon_ids or not isinstance(override, dict) or set(override) != {
+            "outlineSvg", "filledSvg", "size", "strokeWidth",
+        }:
+            raise ValueError("Icon-Änderung verweist auf ein unbekanntes Icon.")
+        outline = override["outlineSvg"]
+        filled = override["filledSvg"]
+        normalized_icons[icon_id] = {
+            "outlineSvg": sanitize_ui_svg(outline) if outline else "",
+            "filledSvg": sanitize_ui_svg(filled) if filled else "",
+            "size": override["size"],
+            "strokeWidth": override["strokeWidth"],
+        }
+        size = normalized_icons[icon_id]["size"]
+        stroke_width = normalized_icons[icon_id]["strokeWidth"]
+        if (isinstance(size, bool) or not isinstance(size, int) or not 12 <= size <= 64
+                or isinstance(stroke_width, bool)
+                or not isinstance(stroke_width, (int, float))
+                or not 0.25 <= stroke_width <= 8):
+            raise ValueError("Icon-Größe oder Strichstärke ist ungültig.")
+    normalized = {
+        "version": 1,
+        "navigation": navigation,
+        "motion": {
+            "enabled": motion["enabled"],
+            "duration": duration,
+            "easing": motion["easing"],
+            "sections": dict(sections),
+        },
+        "icons": normalized_icons,
+    }
+    if len(json.dumps(normalized, ensure_ascii=False).encode("utf-8")) > UI_CONFIG_MAX_BYTES:
+        raise ValueError("UI-Konfiguration überschreitet die zulässige Größe.")
+    return normalized
+
+
+def load_ui_config(path=None):
+    config_path = path or UI_CONFIG_PATH
+    try:
+        with open(config_path, "r", encoding="utf-8") as file:
+            return validate_ui_config(json.load(file))
+    except FileNotFoundError:
+        return default_ui_config()
+    except (OSError, ValueError, json.JSONDecodeError) as error:
+        print("UI-Konfiguration konnte nicht geladen werden: %s" % error)
+        return default_ui_config()
+
+
+def save_ui_config(data, path=None):
+    normalized = validate_ui_config(data)
+    config_path = path or UI_CONFIG_PATH
+    directory = os.path.dirname(os.path.abspath(config_path))
+    temporary_path = None
+    with UI_CONFIG_LOCK:
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                newline="\n",
+                prefix=".openchat-ui-",
+                suffix=".tmp",
+                dir=directory,
+                delete=False,
+            ) as file:
+                temporary_path = file.name
+                json.dump(normalized, file, ensure_ascii=False, indent=2)
+                file.write("\n")
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(temporary_path, config_path)
+            temporary_path = None
+        finally:
+            if temporary_path and os.path.exists(temporary_path):
+                os.unlink(temporary_path)
+    return normalized
+
+
+def ui_request_is_local(client_address, headers, scheme, server_port):
+    try:
+        address = ipaddress.ip_address(client_address[0])
+        if address.version == 6 and address.ipv4_mapped:
+            address = address.ipv4_mapped
+        if not address.is_loopback:
+            return False
+        host_header = headers.get("Host", "")
+        host = urlparse("//" + host_header)
+        if not host.hostname or host.port != int(server_port):
+            return False
+        try:
+            host_address = ipaddress.ip_address(host.hostname)
+            if not host_address.is_loopback:
+                return False
+        except ValueError:
+            if host.hostname.lower() != "localhost":
+                return False
+        origin_header = headers.get("Origin")
+        if origin_header:
+            origin = urlparse(origin_header)
+            if (origin.scheme != scheme or origin.port != int(server_port)
+                    or not origin.hostname):
+                return False
+            try:
+                origin_address = ipaddress.ip_address(origin.hostname)
+                if not origin_address.is_loopback:
+                    return False
+            except ValueError:
+                if origin.hostname.lower() != "localhost":
+                    return False
+        return True
+    except (ValueError, TypeError):
+        return False
+
+
+def _ui_send_bytes(handler, status, body, content_type, csp=False):
+    handler.send_response(status)
+    handler.send_header("Content-Type", content_type)
+    handler.send_header("Content-Length", str(len(body)))
+    handler.send_header("Cache-Control", "no-store")
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    handler.send_header("Referrer-Policy", "no-referrer")
+    if csp:
+        handler.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+            "base-uri 'none'; frame-ancestors 'none'",
+        )
+    handler.end_headers()
+    try:
+        handler.wfile.write(body)
+    except OSError:
+        pass
+
+
+def _handle_ui_get(handler, path):
+    if path == "/openchat-ui.js":
+        try:
+            with open(UI_SCRIPT_PATH, "rb") as file:
+                body = file.read()
+        except OSError:
+            _ui_send_bytes(handler, 500, b"UI script unavailable.", "text/plain; charset=utf-8")
+            return True
+        _ui_send_bytes(handler, 200, body, "application/javascript; charset=utf-8")
+        return True
+    if path == "/manage":
+        if not ui_request_is_local(
+            handler.client_address,
+            handler.headers,
+            "https" if isinstance(handler.connection, ssl.SSLSocket) else "http",
+            handler.server.server_port,
+        ):
+            _ui_send_bytes(handler, 403, b"Control Center is available only on this device.",
+                           "text/plain; charset=utf-8")
+            return True
+        try:
+            with open(UI_MANAGE_PATH, "rb") as file:
+                body = file.read()
+        except OSError:
+            _ui_send_bytes(handler, 500, b"Management page unavailable.",
+                           "text/plain; charset=utf-8")
+            return True
+        _ui_send_bytes(handler, 200, body, "text/html; charset=utf-8", csp=True)
+        return True
+    if path == "/api/ui-config":
+        try:
+            payload = {
+                "config": load_ui_config(),
+                "icons": build_ui_icon_catalog(),
+                "routes": {
+                    "chat": CHAT_PORT,
+                    "learn": get_lern_port(),
+                    "code": get_code_port(),
+                },
+            }
+        except (OSError, RuntimeError) as error:
+            print("UI-Konfiguration konnte nicht bereitgestellt werden: %s" % error)
+            payload = {"error": "UI-Konfiguration ist momentan nicht verfügbar."}
+            status = 500
+        else:
+            status = 200
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        _ui_send_bytes(handler, status, body, "application/json; charset=utf-8")
+        return True
+    return False
+
+
+def _handle_ui_post(handler, path):
+    if path != "/api/ui-config":
+        return False
+    scheme = "https" if isinstance(handler.connection, ssl.SSLSocket) else "http"
+    if not ui_request_is_local(
+        handler.client_address, handler.headers, scheme, handler.server.server_port
+    ):
+        handler._send_json(403, {"error": "Konfiguration darf nur lokal geändert werden."})
+        return True
+    try:
+        length = int(handler.headers.get("Content-Length", "0"))
+    except ValueError:
+        handler._send_json(400, {"error": "Ungültige Inhaltslänge."})
+        return True
+    if length <= 0 or length > UI_CONFIG_MAX_BYTES:
+        handler.close_connection = True
+        handler._send_json(413, {"error": "UI-Konfiguration ist leer oder zu groß."})
+        return True
+    try:
+        body = handler.rfile.read(length)
+        data = json.loads(body.decode("utf-8"))
+        normalized = save_ui_config(data)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
+        handler._send_json(400, {"error": str(error) or "Ungültige UI-Konfiguration."})
+        return True
+    except OSError as error:
+        print("UI-Konfiguration konnte nicht gespeichert werden: %s" % error)
+        handler._send_json(500, {"error": "UI-Konfiguration konnte nicht gespeichert werden."})
+        return True
+    handler._send_json(200, {"ok": True, "config": normalized})
+    return True
 CODE_TOOL_RE = re.compile(r"```tool\s*\n(.*?)```", re.DOTALL)
 CHAT_SYSTEM = (
     "Du bist Pi Chat, ein hilfreicher deutschsprachiger Assistent. "
@@ -3544,6 +4148,8 @@ class ChatHandler(BaseHTTPRequestHandler):
             parsed = urlparse(self.path)
             path = parsed.path
             qs = parse_qs(parsed.query)
+            if _handle_ui_get(self, path):
+                return
             if path in ("/", "/index.html"):
                 try:
                     with open(INDEX_PATH, "rb") as f:
@@ -3724,6 +4330,8 @@ class ChatHandler(BaseHTTPRequestHandler):
             path = parsed.path
             if not self._origin_ok():
                 self._send_json(403, {"error": "Ungültige Anfrage (Origin)."})
+                return
+            if _handle_ui_post(self, path):
                 return
             if path == "/api/register":
                 data = self._read_json() or {}
@@ -4064,6 +4672,30 @@ def is_learning_presentation_request(question):
     return learning_export_format(question) == "pptx"
 
 
+def is_existing_presentation_style_request(question):
+    """Keep uploaded PPTX objects intact for explicit design-only revisions."""
+    text = re.sub(
+        r"\b(?:ohne|keine?)\b.{0,25}\b(?:inhalt|folieninhalt|text|texte)\b.{0,25}",
+        " ",
+        str(question or ""),
+        flags=re.IGNORECASE,
+    )
+    content_changes = (
+        r"erstelle|erstell|generier|erzeuge|inhaltlich|"
+        r"(?:inhalt|folieninhalt|text|formulierung).{0,30}(?:änder|aender|anpass|ergänz|"
+        r"ergaenz|hinzufüg|hinzufueg|entfern|kürz|kuerz|übersetz|uebersetz|aktualisier)|"
+        r"(?:ändere|aendere|ergänze|ergaenze|entferne|kürze|kuerze|übersetze|uebersetze|"
+        r"aktualisiere|ersetze|formuliere|füge hinzu|fuege hinzu).{0,40}(?:inhalt|text|folie|slide)"
+    )
+    if re.search(content_changes, text, re.IGNORECASE):
+        return False
+    design_request = (
+        r"design|layout|visuell|professionell|modern|optimi|überarbeit|ueberarbeit|"
+        r"verbesser|formatier|farb|theme|stil|aufpolier|gestalt|pptx"
+    )
+    return bool(re.search(design_request, text, re.IGNORECASE))
+
+
 def is_learning_pdf_request(question):
     return learning_export_format(question) == "pdf"
 
@@ -4236,6 +4868,27 @@ def learn_chat_last_export_format(chat_id, user_id):
     except (TypeError, ValueError):
         return None
     return metadata.get("export_format") if isinstance(metadata, dict) else None
+
+
+def learn_chat_source_presentation(chat_id, user_id):
+    conn = learn_db()
+    try:
+        rows = conn.execute(
+            "SELECT m.meta FROM learn_messages m JOIN learn_chats c ON c.id=m.chat_id "
+            "WHERE c.id=? AND c.user_id=? AND m.role='assistant' "
+            "ORDER BY m.id DESC LIMIT ?",
+            (chat_id, user_id, LEARN_CONTEXT_MESSAGES),
+        ).fetchall()
+    finally:
+        conn.close()
+    for row in rows:
+        try:
+            metadata = json.loads(row["meta"] or "{}")
+        except (TypeError, ValueError):
+            continue
+        if isinstance(metadata, dict) and isinstance(metadata.get("source_presentation"), dict):
+            return metadata["source_presentation"]
+    return None
 
 
 def _load_riva_client():
@@ -4435,6 +5088,8 @@ class LernHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             parsed = urlparse(self.path)
+            if _handle_ui_get(self, parsed.path):
+                return
             if parsed.path in ("/", "/lern", "/lern.html"):
                 try:
                     with open(LERN_PATH, "rb") as f:
@@ -4556,6 +5211,12 @@ class LernHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             parsed = urlparse(self.path)
+            if parsed.path == "/api/ui-config":
+                if not self._origin_ok():
+                    self._send_json(403, {"error": "Ungültige Anfrage (Origin)."})
+                    return
+                if _handle_ui_post(self, parsed.path):
+                    return
             dictation_path = (
                 parsed.path == "/api/lern/dictation/start"
                 or re.fullmatch(
@@ -4961,8 +5622,19 @@ class LernHandler(BaseHTTPRequestHandler):
             user_content += "\n\n## Nicht lesbare Anhänge\n" + "\n".join(
                 "- " + error for error in attachment_errors)
         export_format = learning_export_format(question)
+        if export_format is None and data.get("export_format") in ("pptx", "pdf", "docx"):
+            export_format = data["export_format"]
         if export_format is None and presentation_revision:
             export_format = "pptx"
+        uploaded_presentation = next(
+            (item for item in files if str(item.get("name", "")).lower().endswith(".pptx")),
+            None,
+        )
+        source_presentation = None
+        if export_format == "pptx" and is_existing_presentation_style_request(question):
+            source_presentation = uploaded_presentation
+            if source_presentation is None and presentation_revision:
+                source_presentation = learn_chat_source_presentation(chat_id, user["id"])
         if export_format == "pptx":
             from pptx_design import THEME_NAMES
 
@@ -4984,8 +5656,8 @@ class LernHandler(BaseHTTPRequestHandler):
                 "Farbwunsch ein eigenes Farbkonzept mit Primärfarbe, Sekundärfarbe, Hintergrund "
                 "und Textfarbe samt Hex-Werten. Gib für jede Folie eine Format-Metazeile "
                 "`**Layout:** ...` aus. Wähle je nach Inhalt aus Titel, Agenda, Abschnitt, "
-                "Stichpunkten, Karten/Spalten, Vergleich, Prozess/Zeitstrahl, Kennzahlen, Zitat, "
-                "Tabelle, Diagramm, Vollbild und Abschluss. Verwende Diagramme nur bei echten "
+                "Stichpunkten, Karten/Spalten, Infografik, Vergleich, Prozess/Zeitstrahl, Dashboard, "
+                "Kennzahlen, Zitat, Tabelle, Diagramm, Vollbild und Abschluss. Verwende Diagramme nur bei echten "
                 "Zahlen, wiederhole nicht dasselbe Layout durchgehend und nutze in längeren Decks "
                 "mehrere Layoutfamilien. Diese Theme-, Farb- und Layoutzeilen sind Metadaten und "
                 "dürfen nicht als sichtbare Stichpunkte erscheinen. Vermeide überfüllte Folien "
@@ -4997,6 +5669,15 @@ class LernHandler(BaseHTTPRequestHandler):
                 "Folie; höchstens ein Bild pro Folie. Schreibe dafür exakt `**Bild:** img-N` in "
                 "eine eigene Zeile. Erfinde keine Bild-URLs oder Bild-IDs."
             )
+            if source_presentation:
+                user_content += (
+                    "\n\n## Bestehende PowerPoint: visuelle Überarbeitung\n"
+                    "Die angehängte PPTX wird direkt überarbeitet. Bewahre Folieninhalte, "
+                    "Diagramme, Tabellen, Bilder und ihre Bearbeitbarkeit; die Exportprüfung "
+                    "optimiert Typografie und korrigiert sicher erkennbare Geometriefehler. "
+                    "Führe keine angefragten Änderungen an Textinhalten oder Folienstruktur aus, "
+                    "sofern diese nicht ausdrücklich angefordert wurden."
+                )
         elif export_format == "pdf":
             user_content += (
                 "\n\n## PDF-Auftrag\n"
@@ -5080,6 +5761,12 @@ class LernHandler(BaseHTTPRequestHandler):
             "export_format": export_format,
             "title": str(data.get("export_title") or question)[:120],
         }
+        if source_presentation:
+            assistant_meta_data["source_presentation"] = {
+                "stored": source_presentation["stored"],
+                "name": source_presentation["name"],
+            }
+            assistant_meta_data["presentation_mode"] = "restyle-existing"
         payload = {
             "model": model,
             "messages": [
@@ -5108,6 +5795,8 @@ class LernHandler(BaseHTTPRequestHandler):
             "chat_id": chat_id,
             "title": str(data.get("export_title") or learn_chat_title(question, files))[:120],
             "format": export_format or "",
+            "presentation_mode": (
+                "restyle-existing" if source_presentation else "generate"),
         })
         if export_format == "pptx":
             sse({
@@ -5127,7 +5816,7 @@ class LernHandler(BaseHTTPRequestHandler):
             research_context,
             model,
             key,
-            presentation=export_format == "pptx",
+            presentation=export_format == "pptx" and not source_presentation,
             on_progress=lambda current, total: sse({
                 "type": "status",
                 "text": "Websuche läuft (%d/%d) …" % (current, total),
@@ -5294,6 +5983,8 @@ class LernHandler(BaseHTTPRequestHandler):
             return
         export_sources = []
         export_images = []
+        source_presentation_ref = None
+        source_presentation_bytes = None
         raw_message_id = data.get("message_id")
         if file_format == "pptx" and raw_message_id not in (None, ""):
             if not re.fullmatch(r"\d{1,12}", str(raw_message_id)):
@@ -5335,6 +6026,29 @@ class LernHandler(BaseHTTPRequestHandler):
                     export_sources = []
                 if not isinstance(export_images, list):
                     export_images = []
+                source_ref = saved_meta.get("source_presentation")
+                if isinstance(source_ref, dict):
+                    source_presentation_ref = source_ref
+        if source_presentation_ref:
+            try:
+                owned_source = self._owned_files([source_presentation_ref], user["id"])[0]
+            except PermissionError as error:
+                self._send_json(403, {"error": str(error)})
+                return
+            except ValueError as error:
+                self._send_json(400, {"error": str(error)})
+                return
+            try:
+                source_path = os.path.join(UPLOAD_DIR, owned_source["stored"])
+                with open(source_path, "rb") as source_file:
+                    source_presentation_bytes = source_file.read(50 * 1024 * 1024 + 1)
+            except OSError as error:
+                print("PowerPoint-Quelldatei konnte nicht gelesen werden: %s" % type(error).__name__)
+                self._send_json(400, {"error": "Die ursprüngliche PowerPoint-Datei ist nicht verfügbar."})
+                return
+            if len(source_presentation_bytes) > 50 * 1024 * 1024:
+                self._send_json(413, {"error": "Die ursprüngliche PowerPoint-Datei ist zu groß."})
+                return
         try:
             if file_format == "pdf":
                 body, mime, filename = create_pdf_export(title, content)
@@ -5353,8 +6067,18 @@ class LernHandler(BaseHTTPRequestHandler):
                 filename = "pi-lern.docx"
                 count_header, item_count = None, None
             else:
-                body, mime, filename = create_office_export(
-                    "pptx", title, content, export_images, export_sources)
+                if source_presentation_bytes is not None:
+                    from pptx_design import improve_existing_presentation
+
+                    body, report = improve_existing_presentation(
+                        source_presentation_bytes, title=title)
+                    for message in report:
+                        print("PowerPoint: %s" % message)
+                    mime = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                    filename = "pi-lern-praesentation.pptx"
+                else:
+                    body, mime, filename = create_office_export(
+                        "pptx", title, content, export_images, export_sources)
                 from pptx import Presentation
 
                 item_count = len(Presentation(io.BytesIO(body)).slides)
@@ -5387,6 +6111,8 @@ class LernHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         if count_header:
             self.send_header(count_header, str(item_count))
+        if source_presentation_bytes is not None:
+            self.send_header("X-Presentation-Mode", "restyled-existing")
         self.end_headers()
         self.wfile.write(body)
 
@@ -5450,6 +6176,8 @@ class CodeHandler(BaseHTTPRequestHandler):
         try:
             parsed = urlparse(self.path)
             qs = parse_qs(parsed.query)
+            if _handle_ui_get(self, parsed.path):
+                return
             if parsed.path in ("/", "/code", "/code.html"):
                 try:
                     with open(CODE_HTML, "rb") as f:
@@ -5562,6 +6290,8 @@ class CodeHandler(BaseHTTPRequestHandler):
             parsed = urlparse(self.path)
             if not self._origin_ok():
                 self._send_json(403, {"error": "Ungültige Anfrage (Origin)."})
+                return
+            if _handle_ui_post(self, parsed.path):
                 return
             user = self._user()
             if not user:

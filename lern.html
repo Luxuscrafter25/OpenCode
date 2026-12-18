@@ -716,6 +716,7 @@ header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
           ctx.messageId = message.id;
           ctx.artifactTitle = meta.title || currentChatTitle;
           ctx.exportFormat = meta.export_format || "";
+          ctx.sourcePresentationMode = meta.presentation_mode === "restyle-existing";
           ctx.contentText = message.content || "";
           ctx.reasoningText = message.reasoning || "";
           if (ctx.reasoningText) {
@@ -1341,7 +1342,7 @@ header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
     ctx.exportMessageId = messageId || null;
     updateDocumentProgress(progress, 2, true);
     progress.state.textContent = "Fertig · Inhalt im Lernchat gespeichert";
-    if (format === "pptx") addPptPreviewButton(progress, ctx, title);
+    if (format === "pptx" && !ctx.sourcePresentationMode) addPptPreviewButton(progress, ctx, title);
     var button = el("button", "ppt-download",
       (format === "pdf" ? "PDF" : (format === "docx" ? "Word-Datei" : "PowerPoint")) + " erneut erstellen");
     button.type = "button";
@@ -1358,6 +1359,7 @@ header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
     progress.card.appendChild(button);
   }
   function addPptPreviewButton(progress, ctx, title) {
+    if (ctx.sourcePresentationMode) return;
     var button = progress.card.querySelector(".ppt-preview-button");
     if (!button) {
       button = el("button", "ppt-download ppt-preview-button", "Präsentation ansehen");
@@ -1473,7 +1475,7 @@ header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
         return;
       }
       var url = URL.createObjectURL(request.response);
-      if (format === "pptx") addPptPreviewButton(progress, ctx, title);
+      if (format === "pptx" && !ctx.sourcePresentationMode) addPptPreviewButton(progress, ctx, title);
       var link = el("a", "ppt-download", label + " herunterladen");
       link.href = url;
       link.download = format === "pdf" ? "pi-lern.pdf" : (format === "docx" ? "pi-lern.docx" : "pi-lern-praesentation.pptx");
@@ -1483,6 +1485,10 @@ header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
       var itemCount = countHeader ? request.getResponseHeader(countHeader) : null;
       var itemLabel = format === "pdf" ? (itemCount === "1" ? "Seite" : "Seiten") : (itemCount === "1" ? "Folie" : "Folien");
       progress.state.textContent = "Fertig" + (itemCount ? " · " + itemCount + " " + itemLabel : "") + " · " + elapsedText(progress);
+      if (request.getResponseHeader("X-Presentation-Mode") === "restyled-existing") {
+        progress.state.textContent = "Fertig · " + (itemCount || "Präsentation")
+          + " Folien · Inhalte und editierbare Elemente erhalten";
+      }
       setStatus("");
       $("chat").scrollTop = $("chat").scrollHeight;
     };
@@ -1596,6 +1602,7 @@ header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
           ctx.chatId = obj.chat_id;
           ctx.artifactTitle = obj.title || "";
           ctx.exportFormat = obj.format || "";
+          ctx.sourcePresentationMode = obj.presentation_mode === "restyle-existing";
           if (obj.format) {
             currentChatFormat = obj.format;
             currentChatTitle = obj.title || currentChatTitle;

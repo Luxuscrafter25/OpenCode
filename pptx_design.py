@@ -18,6 +18,7 @@ Das Modul kennt den Server nicht. Bildzugriff wird über `helpers` injiziert.
 import io
 import math
 import re
+import zipfile
 from urllib.parse import urlparse
 
 from lxml import etree
@@ -25,7 +26,7 @@ from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION
-from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml.ns import qn
@@ -389,12 +390,18 @@ def _layout_from_text(text):
         (r"abschluss|fragen|danke|schlussfolie|schluss\b", "closing"),
         (r"agenda|gliederung|inhaltsverzeichnis|überblick-folie", "agenda"),
         (r"abschnitt|trenner|kapitel", "section"),
+        (r"dashboard|leistungsübersicht|leistungsuebersicht|kennzahlenübersicht|kennzahlenuebersicht", "dashboard"),
         (r"kennzahl|große zahl|grosse zahl|zahl\b", "kpi"),
         (r"zitat", "quote"),
         (r"diagramm|chart|balken|säulen|saeulen|linien|torte|kreisdiagramm", "chart"),
         (r"tabelle", "table"),
-        (r"zeitstrahl|timeline|prozess|ablauf|schritte|roadmap|zeitleiste", "process"),
+        (r"zeitstrahl|timeline|zeitleiste", "timeline"),
+        (r"flow|flussdiagramm|flussdiagram|workflow|ablaufdiagramm", "flow"),
+        (r"prozess|ablauf|schritte|roadmap", "process"),
         (r"vergleich|gegenüber|gegenueber|pro.{0,6}contra", "compare"),
+        (r"infografik|infographic|visualisierung|übersichtsgrafik|uebersichtsgrafik", "infographic"),
+        (r"funnel|trichter", "funnel"),
+        (r"quadrant|2x2|2\s*x\s*2", "quadrant"),
         (r"drei\s+spalten|3\s*spalten|dreispaltig", "cards3"),
         (r"zwei\s+spalten|2\s*spalten|zweispaltig", "cards2"),
         (r"karten|kacheln|spalten", "cards"),
@@ -415,6 +422,12 @@ def _chart_kind(text):
         return "pie"
     if re.search(r"linie|line|verlauf", value):
         return "line"
+    if re.search(r"gestapelt|stacked", value):
+        return "stacked"
+    if re.search(r"säule|saeule|column", value):
+        return "column"
+    if re.search(r"balken|horizontal|ranking", value):
+        return "bar"
     return "bar"
 
 
@@ -637,6 +650,30 @@ def _numeric_table(rows):
     return numeric >= 1 and len(data) <= 12 and numeric <= 6
 
 
+def infer_chart_kind(rows, title=""):
+    """Choose a chart that matches the table's semantics and numeric shape."""
+    if not _numeric_table(rows):
+        return None
+    header = " ".join(str(cell) for cell in rows[0]).lower()
+    context = (str(title or "") + " " + header).lower()
+    categories = [str(row[0]).strip() for row in rows[1:] if row]
+    values = [
+        _parse_number(row[1]) for row in rows[1:]
+        if len(row) > 1 and _parse_number(row[1]) is not None
+    ]
+    if not values:
+        return None
+    if (len(values) <= 6 and all(value >= 0 for value in values)
+            and (re.search(r"anteil|verteilung|marktanteil|prozent|share|mix|composition", context)
+                 or 98 <= sum(values) <= 102)):
+        return "pie"
+    if re.search(r"zeit|trend|entwicklung|verlauf|jahr|monat|quartal|date|year|month", context) \
+            or any(re.search(r"\b(?:19|20)\d{2}\b|\bQ[1-4]\b", item, re.IGNORECASE)
+                   for item in categories):
+        return "line"
+    return "bar"
+
+
 def choose_kind(slide, index, total):
     hint = slide["hint"]
     tables = [i for i in slide["items"] if i["type"] == "table"]
@@ -647,14 +684,27 @@ def choose_kind(slide, index, total):
         return "cover"
     if hint == "closing":
         return "closing"
+    if hint == "dashboard":
+        return "dashboard"
+    if hint == "infographic":
+        if tables:
+            return "chart" if slide["chart"] and _numeric_table(tables[0]["rows"]) else "table"
+        return "infographic"
+    if hint == "timeline":
+        if texts:
+            return "process"
     if slide["kpis"]:
         return "kpi"
     if slide["quote"]:
         return "quote"
     if tables:
-        if (hint == "chart" or slide["chart"]) and _numeric_table(tables[0]["rows"]):
+        if _numeric_table(tables[0]["rows"]) and (
+                hint == "chart" or slide["chart"] or infer_chart_kind(
+                    tables[0]["rows"], slide["title"])):
             return "chart"
         return "table"
+    if hint in ("funnel", "timeline", "quadrant", "flow", "infographic"):
+        return hint
     if hint == "section":
         return "section"
     if hint == "agenda":
@@ -806,6 +856,23 @@ def plan_slides(slides, theme, report):
             for number, chunk in enumerate(chunks, 1):
                 pieces.append(dict(base, kpis=chunk, title=_suffix(slide["title"], number, len(chunks)),
                                    notes=slide["notes"] if number == 1 else ""))
+        elif kind in ("funnel", "timeline", "flow", "quadrant", "infographic", "dashboard"):
+            maximum = {"funnel": 5, "timeline": 5, "flow": 4,
+                       "quadrant": 4, "infographic": 6, "dashboard": 6}[kind]
+            sequence = slide["kpis"] if kind == "dashboard" and slide["kpis"] else texts
+            chunks = (_balanced_chunks(sequence, math.ceil(len(sequence) / float(maximum)))
+                      if sequence else [[]])
+            for number, chunk in enumerate(chunks, 1):
+                updates = {"title": _suffix(slide["title"], number, len(chunks)),
+                           "notes": slide["notes"] if number == 1 else ""}
+                if kind == "dashboard" and slide["kpis"]:
+                    updates["kpis"] = chunk
+                else:
+                    updates["items"] = chunk
+                pieces.append(dict(base, **updates))
+            if len(chunks) > 1:
+                report.append("Folie '%s' wurde für das Layout '%s' auf %d Folien verteilt." % (
+                    slide["title"], kind, len(chunks)))
         else:
             pieces.append(base)
         plan.extend(pieces)
@@ -1093,6 +1160,10 @@ class Renderer(object):
                 size = candidate
                 break
         title = slide.shapes.title
+        if slide.slide_layout.name == "Abschnitt":
+            _geometry(title, 0.9, 3.4, 10.5, 1.6)
+        else:
+            _geometry(title, MARGIN, TITLE_TOP, width, TITLE_H)
         frame = title.text_frame
         frame.text = text
         frame.word_wrap = True
@@ -1381,8 +1452,10 @@ class Renderer(object):
             self.shape(slide, MSO_SHAPE.RECTANGLE, x, CONTENT_TOP, width, 0.12, bar_color)
             self.text(slide, x + 0.3, CONTENT_TOP + 0.3, width - 0.6, 0.9,
                       [P(group["title"], chosen + 4, t["title"], bold=True, head=True)])
-            y = CONTENT_TOP + 0.3 + text_height(group["title"], width - 0.6, chosen + 4,
-                                                t["factor_head"]) + 0.25
+            y = CONTENT_TOP + 0.3 + max(
+                0.9,
+                text_height(group["title"], width - 0.6, chosen + 4, t["factor_head"]),
+            ) + 0.25
             for item in group["items"]:
                 line_h = text_height(item["text"], width - 1.0, chosen, t["factor_body"])
                 self.shape(slide, MSO_SHAPE.OVAL, x + 0.32, y + chosen * 0.5 / 72 + 0.02, 0.13, 0.13,
@@ -1526,7 +1599,7 @@ class Renderer(object):
             values = [_parse_number(r[column]) if column < len(r) else None for r in data]
             if sum(v is not None for v in values) >= max(2, int(len(values) * 0.8)):
                 series_columns.append(column)
-        kind = plan.get("chart") or "bar"
+        kind = plan.get("chart") or infer_chart_kind(rows, plan.get("title")) or "bar"
         if kind == "pie":
             series_columns = series_columns[:1]
         chart_data = CategoryChartData()
@@ -1539,8 +1612,13 @@ class Renderer(object):
                   else 0) for r in data])
         texts = [i["text"] for i in plan["items"] if i["type"] in ("bullet", "text")][:4]
         chart_w = 7.7 if texts else CW
-        chart_type = {"bar": XL_CHART_TYPE.COLUMN_CLUSTERED, "line": XL_CHART_TYPE.LINE_MARKERS,
-                      "pie": XL_CHART_TYPE.PIE}[kind]
+        chart_type = {
+            "bar": XL_CHART_TYPE.BAR_CLUSTERED,
+            "column": XL_CHART_TYPE.COLUMN_CLUSTERED,
+            "stacked": XL_CHART_TYPE.COLUMN_STACKED,
+            "line": XL_CHART_TYPE.LINE_MARKERS,
+            "pie": XL_CHART_TYPE.PIE,
+        }.get(kind, XL_CHART_TYPE.BAR_CLUSTERED)
         frame = slide.shapes.add_chart(chart_type, Inches(MARGIN), Inches(CONTENT_TOP), Inches(chart_w),
                                        Inches(CONTENT_H), chart_data)
         chart = frame.chart
@@ -1573,12 +1651,12 @@ class Renderer(object):
                 point.format.fill.fore_color.rgb = self.rgb(colors[point_index % len(colors)])
         else:
             labels.position = XL_LABEL_POSITION.OUTSIDE_END if kind == "bar" else XL_LABEL_POSITION.ABOVE
-            if kind == "bar":
+            if kind in ("bar", "column", "stacked"):
                 plot.gap_width = 60
                 plot.vary_by_categories = False
             for position, series in enumerate(plot.series):
                 color = colors[position % len(colors)]
-                if kind == "bar":
+                if kind in ("bar", "column", "stacked"):
                     series.format.fill.solid()
                     series.format.fill.fore_color.rgb = self.rgb(color)
                 else:
@@ -1668,6 +1746,157 @@ class Renderer(object):
                           [P(item["text"], size, t["text"])], anchor="top")
         return slide
 
+    def timeline(self, plan):
+        t = self.t
+        slide = self.content_slide(plan)
+        items = [item for item in plan["items"] if item["type"] in ("bullet", "text")]
+        if not items:
+            return slide
+        count = len(items)
+        left, right = MARGIN + 0.4, SLIDE_W - MARGIN - 0.4
+        rail_y = CONTENT_TOP + 0.48
+        if count > 1:
+            self.shape(slide, MSO_SHAPE.RECTANGLE, left, rail_y - 0.025,
+                       right - left, 0.05, t["border"])
+        slot = (right - left) / max(1, count - 1)
+        card_w = min(2.35, CW / count - 0.1)
+        card_top = rail_y + 0.45
+        for position, item in enumerate(items):
+            center = left + position * slot if count > 1 else (left + right) / 2
+            marker = self.shape(slide, MSO_SHAPE.OVAL, center - 0.16, rail_y - 0.16,
+                                0.32, 0.32, t["primary"])
+            marker.name = "Zeitstrahl-Marker %d" % (position + 1)
+            self.shape(slide, MSO_SHAPE.RECTANGLE, center - 0.015, rail_y + 0.16,
+                       0.03, 0.2, t["accent"])
+            x = max(MARGIN, min(SLIDE_W - MARGIN - card_w, center - card_w / 2))
+            self.card(slide, x, card_top, card_w, CONTENT_BOTTOM - card_top - 0.08)
+            heading, body = _split_head(item.get("raw", item["text"]))
+            heading = heading or "Schritt %d" % (position + 1)
+            self.text(slide, x + 0.2, card_top + 0.2, card_w - 0.4, 0.62,
+                      [P(heading, 18, t["title"], bold=True, head=True)])
+            self.text(slide, x + 0.2, card_top + 0.9, card_w - 0.4,
+                      CONTENT_BOTTOM - card_top - 1.15,
+                      [P(body, 16, t["text"])])
+        return slide
+
+    def funnel(self, plan):
+        t = self.t
+        slide = self.content_slide(plan)
+        items = [item for item in plan["items"] if item["type"] in ("bullet", "text")]
+        if not items:
+            return slide
+        count = len(items)
+        max_width = min(CW * 0.84, 9.2)
+        min_width = max(4.0, max_width * 0.52)
+        gap = 0.08
+        height = min(0.82, (CONTENT_H - gap * (count - 1)) / count)
+        for position, item in enumerate(items):
+            ratio = position / max(1, count - 1)
+            width = max_width - (max_width - min_width) * ratio
+            x = (SLIDE_W - width) / 2
+            y = CONTENT_TOP + position * (height + gap)
+            fill = t["chart_colors"][position % len(t["chart_colors"])]
+            segment = self.shape(slide, MSO_SHAPE.TRAPEZOID, x, y, width, height,
+                                 fill)
+            segment.rotation = 180
+            segment.name = "Trichter-Stufe %d" % (position + 1)
+            heading, body = _split_head(item.get("raw", item["text"]))
+            label = heading or "Stufe %d" % (position + 1)
+            text = label if not body else "%s · %s" % (label, body)
+            self.text(slide, x + 0.28, y + 0.08, width - 0.56, height - 0.16,
+                      [P(text, 16, on_color(fill), bold=True, align="c")],
+                      anchor="middle", align="c")
+        return slide
+
+    def flow(self, plan):
+        t = self.t
+        slide = self.content_slide(plan)
+        items = [item for item in plan["items"] if item["type"] in ("bullet", "text")]
+        if not items:
+            return slide
+        count = len(items)
+        gap = 0.3
+        width = (CW - gap * (count - 1)) / count
+        height = min(2.75, CONTENT_H - 0.4)
+        top = CONTENT_TOP + (CONTENT_H - height) / 2
+        for position, item in enumerate(items):
+            x = MARGIN + position * (width + gap)
+            self.card(slide, x, top, width, height)
+            badge = self.shape(slide, MSO_SHAPE.OVAL, x + 0.22, top + 0.22,
+                               0.44, 0.44, t["accent"])
+            badge.name = "Prozessschritt %d" % (position + 1)
+            heading, body = _split_head(item.get("raw", item["text"]))
+            self.text(slide, x + 0.22, top + 0.84, width - 0.44, 0.68,
+                      [P(heading or "Schritt %d" % (position + 1), 18, t["title"],
+                         bold=True, head=True)])
+            self.text(slide, x + 0.22, top + 1.58, width - 0.44, height - 1.82,
+                      [P(body, 15, t["text"])])
+            if position < count - 1:
+                arrow = self.shape(slide, MSO_SHAPE.CHEVRON,
+                                   x + width + 0.04, top + height / 2 - 0.18,
+                                   gap - 0.08, 0.36, t["primary"])
+                arrow.name = "Prozessverbindung %d" % (position + 1)
+        return slide
+
+    def quadrant(self, plan):
+        t = self.t
+        slide = self.content_slide(plan)
+        items = [item for item in plan["items"] if item["type"] in ("bullet", "text")]
+        gap = 0.28
+        width = (CW - gap) / 2
+        height = (CONTENT_H - gap) / 2
+        for position, item in enumerate(items[:4]):
+            column, row = position % 2, position // 2
+            x = MARGIN + column * (width + gap)
+            y = CONTENT_TOP + row * (height + gap)
+            self.card(slide, x, y, width, height)
+            self.shape(slide, MSO_SHAPE.RECTANGLE, x, y, 0.1, height,
+                       t["chart_colors"][position % len(t["chart_colors"])])
+            heading, body = _split_head(item.get("raw", item["text"]))
+            self.text(slide, x + 0.34, y + 0.26, width - 0.62, 0.62,
+                      [P(heading or "Bereich %d" % (position + 1), 20, t["title"],
+                         bold=True, head=True)])
+            self.text(slide, x + 0.34, y + 1.0, width - 0.62, height - 1.25,
+                      [P(body, 17, t["text"])])
+        return slide
+
+    def infographic(self, plan):
+        t = self.t
+        slide = self.content_slide(plan)
+        items = [item for item in plan["items"] if item["type"] in ("bullet", "text")]
+        if not items and plan.get("kpis"):
+            return self.kpi(plan)
+        if not items:
+            return slide
+        count = len(items)
+        columns = 2 if count <= 2 else 3
+        rows = math.ceil(count / float(columns))
+        gap = 0.28
+        width = (CW - gap * (columns - 1)) / columns
+        height = (CONTENT_H - gap * (rows - 1)) / rows
+        for position, item in enumerate(items):
+            column, row = position % columns, position // columns
+            x = MARGIN + column * (width + gap)
+            y = CONTENT_TOP + row * (height + gap)
+            self.card(slide, x, y, width, height)
+            self.shape(slide, MSO_SHAPE.RECTANGLE, x, y, width, 0.1,
+                       t["chart_colors"][position % len(t["chart_colors"])])
+            badge = self.shape(slide, MSO_SHAPE.OVAL, x + 0.22, y + 0.26,
+                               0.48, 0.48, t["primary"])
+            badge.name = "Infografik-Punkt %d" % (position + 1)
+            heading, body = _split_head(item.get("raw", item["text"]))
+            self.text(slide, x + 0.84, y + 0.23, width - 1.06, 0.68,
+                      [P(heading or "Punkt %d" % (position + 1), 18, t["title"],
+                         bold=True, head=True)])
+            self.text(slide, x + 0.26, y + 1.02, width - 0.52, height - 1.22,
+                      [P(body, 16, t["text"])])
+        return slide
+
+    def dashboard(self, plan):
+        if plan.get("kpis"):
+            return self.kpi(plan)
+        return self.infographic(plan)
+
     def agenda(self, plan):
         t = self.t
         slide = self.content_slide(plan)
@@ -1741,6 +1970,164 @@ class Renderer(object):
                 self.shape(slide, MSO_SHAPE.RECTANGLE, MARGIN + 0.1, y + pitch - 0.04, CW - 0.2, 0.01, t["border"])
         self.footer(slide, t["muted"])
         return slide
+
+
+def _shape_text_height(shape):
+    frame = shape.text_frame
+    width = max(0.1, shape.width / float(Inches(1)))
+    left = frame.margin_left or 0
+    right = frame.margin_right or 0
+    top = frame.margin_top or 0
+    bottom = frame.margin_bottom or 0
+    content_width = max(0.1, width - (left + right) / float(Inches(1)))
+    available_height = max(0.0, shape.height / float(Inches(1)) - (
+        top + bottom) / float(Inches(1)))
+    required = 0.0
+    max_size = 0.0
+    for paragraph in frame.paragraphs:
+        sizes = [run.font.size.pt for run in paragraph.runs if run.font.size is not None]
+        size = max(sizes) if sizes else 16.0
+        max_size = max(max_size, size)
+        font_names = [run.font.name for run in paragraph.runs if run.font.name]
+        factor = FONT_FACTOR.get(font_names[0], 0.55) if font_names else 0.55
+        spacing = paragraph.line_spacing
+        if isinstance(spacing, (int, float)) and not hasattr(spacing, "pt"):
+            line_spacing = max(1.0, spacing)
+        elif spacing is not None:
+            line_spacing = max(1.0, spacing.pt / size)
+        else:
+            line_spacing = 1.15
+        if line_spacing <= 0:
+            line_spacing = 1.15
+        required += text_height(paragraph.text, content_width, size, factor, line_spacing)
+        if paragraph.space_after is not None:
+            required += paragraph.space_after.pt / 72.0
+    return required, available_height, max_size
+
+
+def _repair_and_audit_presentation(presentation, report):
+    """Repair safe text/object bounds, fit text, and report unresolved collisions."""
+    slide_width, slide_height = int(presentation.slide_width), int(presentation.slide_height)
+    repaired = 0
+    overflow_count = 0
+    collision_count = 0
+    for slide_number, slide in enumerate(presentation.slides, 1):
+        text_bounds = []
+        for shape in slide.shapes:
+            has_text = bool(getattr(shape, "has_text_frame", False) and shape.text.strip())
+            is_visual = has_text or bool(getattr(shape, "has_table", False)) \
+                or bool(getattr(shape, "has_chart", False)) \
+                or shape.shape_type == MSO_SHAPE_TYPE.PICTURE
+            if not is_visual:
+                continue
+            original = (shape.left, shape.top, shape.width, shape.height)
+            shape.width = min(max(1, shape.width), slide_width)
+            shape.height = min(max(1, shape.height), slide_height)
+            shape.left = min(max(0, shape.left), slide_width - shape.width)
+            shape.top = min(max(0, shape.top), slide_height - shape.height)
+            if original != (shape.left, shape.top, shape.width, shape.height):
+                repaired += 1
+                report.append("Folie %d: Objekt in den Folienbereich angepasst." % slide_number)
+            if not has_text:
+                continue
+            for attempt in range(3):
+                required, available, max_size = _shape_text_height(shape)
+                if required <= available or max_size <= 12:
+                    break
+                scale = min(0.92, available * 0.92 / max(required, 0.01))
+                for paragraph in shape.text_frame.paragraphs:
+                    for run in paragraph.runs:
+                        if run.font.size is not None:
+                            run.font.size = Pt(max(12, int(run.font.size.pt * scale)))
+                repaired += 1
+            required, available, _ = _shape_text_height(shape)
+            if required > available + 0.04:
+                overflow_count += 1
+                report.append("Folie %d: Textüberlauf bleibt nach Schriftanpassung möglich." % slide_number)
+            text_bounds.append((shape, shape.left, shape.top,
+                                shape.left + shape.width, shape.top + shape.height))
+        for position, first in enumerate(text_bounds):
+            _, left_a, top_a, right_a, bottom_a = first
+            for second in text_bounds[position + 1:]:
+                _, left_b, top_b, right_b, bottom_b = second
+                overlap_w = min(right_a, right_b) - max(left_a, left_b)
+                overlap_h = min(bottom_a, bottom_b) - max(top_a, top_b)
+                if overlap_w <= Inches(0.03) or overlap_h <= Inches(0.03):
+                    continue
+                contained = ((left_a <= left_b and top_a <= top_b
+                              and right_a >= right_b and bottom_a >= bottom_b)
+                             or (left_b <= left_a and top_b <= top_a
+                                 and right_b >= right_a and bottom_b >= bottom_a))
+                if not contained:
+                    collision_count += 1
+                    report.append("Folie %d: Überlappung zwischen Textfeldern prüfen." % slide_number)
+    return {
+        "slides": len(presentation.slides),
+        "repairs": repaired,
+        "overflows": overflow_count,
+        "collisions": collision_count,
+        "layout": "passed" if not overflow_count and not collision_count else "review",
+    }
+
+
+def improve_existing_presentation(presentation_bytes, title=None):
+    """Restyle a supplied deck in place while preserving its editable objects."""
+    if not isinstance(presentation_bytes, (bytes, bytearray)) or not presentation_bytes:
+        raise ValueError("Die vorhandene PowerPoint-Datei ist leer oder ungültig.")
+    from pptx.exc import PackageNotFoundError
+
+    try:
+        presentation = Presentation(io.BytesIO(presentation_bytes))
+    except (PackageNotFoundError, OSError, ValueError, EOFError, zipfile.BadZipFile) as error:
+        raise ValueError("Die vorhandene PowerPoint-Datei konnte nicht geöffnet werden.") from error
+    if not presentation.slides:
+        raise ValueError("Die vorhandene PowerPoint-Datei enthält keine Folien.")
+    theme = _finalize_theme(_THEME_DEFS[DEFAULT_THEME])
+    apply_theme(presentation, theme)
+    if title:
+        presentation.core_properties.title = str(title)[:120]
+    report = ["Vorhandene Folien und native PowerPoint-Objekte wurden beibehalten."]
+    for slide in presentation.slides:
+        try:
+            background = _hex(slide.background.fill.fore_color.rgb)
+        except (AttributeError, TypeError, ValueError):
+            background = theme["bg"]
+        foreground = ensure_contrast(theme["text"], background)
+        heading_color = ensure_contrast(theme["title"], background)
+        for shape in slide.shapes:
+            if getattr(shape, "has_table", False):
+                table = shape.table
+                for row_index, row in enumerate(table.rows):
+                    for cell in row.cells:
+                        for paragraph in cell.text_frame.paragraphs:
+                            for run in paragraph.runs:
+                                run.font.name = theme["body_font"]
+                                run.font.size = Pt(15)
+                                run.font.bold = row_index == 0 or run.font.bold
+                                run.font.color.rgb = RGBColor.from_string(foreground)
+                continue
+            if not getattr(shape, "has_text_frame", False) or not shape.text.strip():
+                continue
+            is_title = shape.top < Inches(1.65) or (
+                getattr(shape, "is_placeholder", False)
+                and "TITLE" in str(shape.placeholder_format.type).upper())
+            font_name = theme["head_font"] if is_title else theme["body_font"]
+            font_size = 30 if is_title else 18
+            color = heading_color if is_title else foreground
+            for paragraph in shape.text_frame.paragraphs:
+                paragraph.space_after = Pt(6 if is_title else 4)
+                for run in paragraph.runs:
+                    run.font.name = font_name
+                    run.font.size = Pt(font_size)
+                    run.font.color.rgb = RGBColor.from_string(color)
+    metrics = _repair_and_audit_presentation(presentation, report)
+    report.append(
+        "Qualitätsprüfung: %d sichere Korrekturen, %d mögliche Textüberläufe, "
+        "%d Textfeldüberlappungen." % (
+            metrics["repairs"], metrics["overflows"], metrics["collisions"]))
+    output = io.BytesIO()
+    presentation.save(output)
+    return output.getvalue(), report
 
 
 # ---------------------------------------------------------------------------
@@ -1831,10 +2218,18 @@ def build_presentation(title, content, web_images=None, sources=None, helpers=No
             getattr(renderer, {"statement": "statement", "bullets": "bullets", "cards": "cards",
                                "groups": "groups", "kpi": "kpi", "quote": "quote", "table": "table",
                                "chart": "chart", "process": "process", "agenda": "agenda",
-                               "section": "section", "fullbleed": "fullbleed"}[kind])(item)
+                               "section": "section", "fullbleed": "fullbleed",
+                               "timeline": "timeline", "funnel": "funnel", "flow": "flow",
+                               "quadrant": "quadrant", "infographic": "infographic",
+                               "dashboard": "dashboard"}[kind])(item)
     for page, start in enumerate(range(0, len(valid_sources), 8)):
         renderer.sources(valid_sources[start:start + 8], page, (len(valid_sources) + 7) // 8,
                          "Internet-Quellen")
+    metrics = _repair_and_audit_presentation(prs, report)
+    report.append(
+        "Qualitätsprüfung: %d sichere Korrekturen, %d mögliche Textüberläufe, "
+        "%d Textfeldüberlappungen." % (
+            metrics["repairs"], metrics["overflows"], metrics["collisions"]))
     stream = io.BytesIO()
     prs.save(stream)
     return stream.getvalue(), report
