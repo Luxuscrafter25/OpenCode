@@ -5,9 +5,10 @@ Die KI liefert Inhalt und Struktur als Markdown (`## Folie: Titel`, optionale
 Metazeilen wie `**Layout:**`, `**Kennzahl:**`, `**Notiz:**`). Das Aussehen
 bestimmt ausschließlich dieses Modul:
 
-* feste Themes mit Rollenfarben und Schriftpaar, Theme-Farben/-Schriften werden
-  in das echte Office-Theme der Datei geschrieben
+* feste Themes mit Rollenfarben und Schriftpaar, automatisch nach Themeninhalt
+  ausgewählt und in das echte Office-Theme der Datei geschrieben
 * Layoutbibliothek auf Basis angepasster Folienlayouts (Titel, Abschnitt, Inhalt)
+* Inhaltsanalyse zur Auswahl geeigneter Prozess-, Zeitstrahl- und Infografiklayouts
 * Kontrastprüfung (WCAG AA, 4,5:1) für jede Textfarbe
 * feste Schriftgrößenskala; zu viel Text wird verteilt statt verkleinert
 * native, bearbeitbare PowerPoint-Diagramme und Tabellen
@@ -31,6 +32,7 @@ from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
+from pptx_intelligence import infer_layout, infer_theme_key
 
 # ---------------------------------------------------------------------------
 # Raster und Größenskala
@@ -569,12 +571,19 @@ def parse_deck(content, title):
                 current["items"].append({"type": "table", "rows": rows})
                 continue
             line = " ".join(block)
+        ordered_match = re.match(r"^(\d+)[.)]\s+", line)
         is_bullet = bool(re.match(r"^(?:[-*+]|\d+[.)])\s+", line))
         raw = re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", line)
         text = _clean(raw)
         if text:
             current["items"].append(
-                {"type": "bullet" if is_bullet else "text", "text": text, "raw": raw})
+                {
+                    "type": "bullet" if is_bullet else "text",
+                    "text": text,
+                    "raw": raw,
+                    "ordered": bool(ordered_match),
+                    "order": int(ordered_match.group(1)) if ordered_match else None,
+                })
     if current:
         slides.append(current)
     if not slides:
@@ -691,8 +700,7 @@ def choose_kind(slide, index, total):
             return "chart" if slide["chart"] and _numeric_table(tables[0]["rows"]) else "table"
         return "infographic"
     if hint == "timeline":
-        if texts:
-            return "process"
+        return "timeline"
     if slide["kpis"]:
         return "kpi"
     if slide["quote"]:
@@ -720,6 +728,9 @@ def choose_kind(slide, index, total):
         return "fullbleed"
     if hint in ("cards", "cards2", "cards3", "compare") and len(texts) >= 2:
         return "cards"
+    inferred = infer_layout(slide)
+    if inferred:
+        return inferred
     if len(texts) == 1 and not slide["image_id"]:
         return "statement"
     if 2 <= len(texts) <= 4 and not slide["image_id"] and sum(
@@ -783,6 +794,9 @@ def plan_slides(slides, theme, report):
     titles = [s["title"] for s in slides]
     for index, slide in enumerate(slides):
         kind = choose_kind(slide, index, total)
+        if not slide["hint"] and kind in ("timeline", "process", "infographic"):
+            report.append(
+                "Layout automatisch für '%s' gewählt: %s." % (slide["title"], kind))
         base = dict(slide, kind=kind)
         pieces = []
         texts = _text_items(slide)
@@ -1963,9 +1977,24 @@ class Renderer(object):
             self.text(slide, MARGIN + 0.1, y, CW - 0.2, 0.3,
                       [P(source_title[:160], 16, link_color, bold=True, link=str(source["url"]))])
             detail = str(source.get("domain") or urlparse(source["url"]).hostname)
+            license_url = str(source.get("license_url") or "")
             if source.get("license"):
                 detail += " · " + str(source["license"])
-            self.text(slide, MARGIN + 0.1, y + 0.3, CW - 0.2, 0.24, [P(detail[:200], CAPTION_SIZE, t["muted"])])
+            license_link = None
+            parsed_license = urlparse(license_url)
+            try:
+                license_port = parsed_license.port
+            except ValueError:
+                license_port = -1
+            if (parsed_license.scheme == "https"
+                    and parsed_license.hostname == "creativecommons.org"
+                    and not parsed_license.username and not parsed_license.password
+                    and license_port in (None, 443)):
+                license_link = license_url
+            self.text(
+                slide, MARGIN + 0.1, y + 0.3, CW - 0.2, 0.24,
+                [P(detail[:200], CAPTION_SIZE, t["muted"], link=license_link)],
+            )
             if position < len(entries) - 1:
                 self.shape(slide, MSO_SHAPE.RECTANGLE, MARGIN + 0.1, y + pitch - 0.04, CW - 0.2, 0.01, t["border"])
         self.footer(slide, t["muted"])
@@ -2151,7 +2180,10 @@ def build_presentation(title, content, web_images=None, sources=None, helpers=No
     elif key:
         raw_theme = _THEME_DEFS[key]
     else:
-        raw_theme = _THEME_DEFS[DEFAULT_THEME]
+        key = infer_theme_key(title, content)
+        raw_theme = _THEME_DEFS[key or DEFAULT_THEME]
+        if key:
+            report.append("Thema automatisch nach Deck-Inhalt gewählt: %s." % raw_theme["name"])
     theme = _finalize_theme(raw_theme)
 
     assets = {}

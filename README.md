@@ -64,6 +64,18 @@ attachments.
 
 Optional features may require additional NVIDIA services or TLS configuration.
 
+### Presentation image search
+
+PowerPoint exports search Openverse for images filtered to CC0, public-domain,
+CC BY, and CC BY-SA licenses, then fall back to Wikimedia Commons if needed.
+Image source and license attribution are retained in the deck. Openverse's
+anonymous API is rate-limited, so the app makes at most one Openverse image
+search per presentation.
+
+OpenChat does not scrape Google Images. Google's Custom Search JSON API is
+closed to new customers and is scheduled to end on 2027-01-01; use the supported
+license-filtered sources above instead.
+
 ## Installation
 
 Clone the repository:
