@@ -36,6 +36,8 @@ body.sidebar-collapsed #sidebar{width:68px;flex-basis:68px}
 #topbar{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--bg)}
 .tbtn{display:flex;align-items:center;gap:7px;background:none;border:1px solid var(--border);border-radius:9px;padding:6px 11px;color:var(--text);font-size:13px;cursor:pointer;max-width:46%}
 .tbtn:hover{background:var(--panel2)}
+.tbtn:disabled{opacity:.45;cursor:not-allowed}
+.tbtn:disabled:hover{background:none}
 .tbtn svg{width:14px;height:14px;color:var(--muted);flex-shrink:0}
 .tbtn .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #logo{color:var(--accent);line-height:0;margin-right:2px}
@@ -136,7 +138,7 @@ pre.cb-body{margin:0;padding:10px;font:12.5px/1.55 Menlo,Consolas,monospace;over
 .p-sub{font-size:11.5px;color:var(--muted);margin-top:1px}
 .p-sep{border-top:1px solid var(--border);margin:6px 4px}
 @media (max-width:760px){#sidebar{position:fixed;z-index:120;left:0;top:0;bottom:0;width:min(280px,86vw);flex-basis:0;transform:translateX(-105%);box-shadow:none;transition:transform .18s ease}body.sidebar-open #sidebar{transform:translateX(0);box-shadow:12px 0 36px rgba(0,0,0,.4)}body.sidebar-open:after{content:"";position:fixed;inset:0;background:rgba(0,0,0,.52);z-index:110}body.sidebar-collapsed #sidebar{width:min(280px,86vw);flex-basis:0}#chatTitle{display:none}}
-@media (max-width:600px){#scroll{padding:12px 10px}#topbar{padding:8px 10px}#status{display:none}.tbtn{padding:6px 8px}.tbtn .lbl{max-width:95px}}
+@media (max-width:600px){#scroll{padding:12px 10px}#topbar{padding:8px 10px}#status{display:none}.tbtn{padding:6px 8px}.tbtn .lbl{max-width:95px}#downloadWorkspaceBtn{width:32px;max-width:32px;flex:0 0 32px;justify-content:center}#downloadWorkspaceBtn .lbl{display:none}}
 body.sidebar-collapsed .side-head{justify-content:center;padding-right:6px;padding-left:6px}
 body.sidebar-collapsed .side-brand>span:not(.side-mark),body.sidebar-collapsed .side-section .side-label,body.sidebar-collapsed .session-title,body.sidebar-collapsed .side-footer,body.sidebar-collapsed .new-session-label{display:none}
 body.sidebar-collapsed #newChatBtn{display:flex;width:42px;justify-content:center;margin-right:auto;margin-left:auto;padding:10px 0}

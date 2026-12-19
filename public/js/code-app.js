@@ -408,8 +408,10 @@
     $("modeBtn").getElementsByTagName("span")[0].textContent = ml;
     var elab = "";
     for (var k = 0; k < EFFORTS.length; k++) { if (EFFORTS[k][0] === state.effort) { elab = EFFORTS[k][1]; } }
-    $("hint").textContent = "Aufwand: " + elab + " · Modus: " + ml + " · " + state.workspace;
-    $("workspaceLabel").textContent = "Lokal gespeichert · " + state.workspace;
+    var workspace = state.chatId ? state.workspace + "/" + state.chatId : state.workspace;
+    $("hint").textContent = "Aufwand: " + elab + " · Modus: " + ml + " · " + workspace;
+    $("workspaceLabel").textContent = "Lokal gespeichert · " + workspace;
+    $("downloadWorkspaceBtn").disabled = !state.chatId;
   }
 
   /* Stream */
@@ -451,6 +453,7 @@
       }
       state.chatId = data.chat_id;
       LS.set("cc_chat_id", state.chatId);
+      updateLabels();
       if (isNewChat) { $("chatTitle").textContent = chatTitleFor(text); }
       refreshChatList();
       state.streamId = data.stream_id;
@@ -714,6 +717,7 @@
       state.newSessionChosen = false;
       LS.set("cc_chat_id", state.chatId);
       $("chatTitle").textContent = data.chat.title;
+      updateLabels();
       state.model = data.chat.model || state.model;
       state.effort = data.chat.effort || state.effort;
       state.mode = data.chat.mode || state.mode;
@@ -880,7 +884,12 @@
         if (state.chats[i].id === restoreId) { found = true; break; }
       }
       if (found) { loadChat(restoreId); }
-      else { state.chatId = null; LS.remove("cc_chat_id"); }
+      else {
+        state.chatId = null;
+        LS.remove("cc_chat_id");
+        updateLabels();
+        renderChatList();
+      }
     });
   }
   function newChat() {
@@ -894,6 +903,7 @@
     LS.remove("cc_chat_id");
     $("msgs").innerHTML = "";
     $("chatTitle").textContent = "Neue Sitzung";
+    updateLabels();
     setStatus("");
     renderChatList();
     closeSidebarOnMobile();
@@ -936,6 +946,10 @@
     $("sidebarToggle").onclick = toggleSidebar;
     $("sidebarCollapse").onclick = toggleSidebar;
     $("newChatBtn").onclick = newChat;
+    $("downloadWorkspaceBtn").onclick = function () {
+      if (!state.chatId) { return; }
+      window.location.href = "/api/code/chat/" + encodeURIComponent(state.chatId) + "/download";
+    };
     window.addEventListener("resize", function () {
       if (window.innerWidth <= 760) {
         document.body.classList.remove("sidebar-collapsed");

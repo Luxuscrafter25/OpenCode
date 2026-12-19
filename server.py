@@ -2322,6 +2322,25 @@ def code_dir():
     return path
 
 
+def code_workspace_for_chat(chat_id):
+    chat_id = str(chat_id or "")
+    if not re.fullmatch(r"[a-f0-9]{24}", chat_id):
+        raise ValueError("Ungültige Chat-ID.")
+    base = os.path.realpath(code_dir())
+    workspace = os.path.realpath(os.path.join(base, chat_id))
+    try:
+        inside_base = (
+            os.path.normcase(os.path.commonpath([base, workspace])) == os.path.normcase(base)
+            and os.path.normcase(os.path.dirname(workspace)) == os.path.normcase(base)
+        )
+    except ValueError:
+        inside_base = False
+    if not inside_base:
+        raise ValueError("Ungültiges Chat-Arbeitsverzeichnis.")
+    os.makedirs(workspace, exist_ok=True)
+    return workspace
+
+
 def key_ok(key):
     return bool(key)
 
@@ -3136,12 +3155,17 @@ def _apply_code_preferences(history, user_id):
     history[0]["content"] = base + personalization_prompt(user_id, "code")
 
 
+def _code_system_prompt(chat_id):
+    workspace = code_workspace_for_chat(chat_id)
+    return CODE_SYSTEM_TPL.format(
+        dir=workspace, rounds=CODE_MAX_ROUNDS,
+        project_instructions=code_load_project_instructions(workspace))
+
+
 def code_start_chat(text, model, effort, mode, user_id=None, skills=None):
     chat_id = secrets.token_hex(12)
     history = [
-        {"role": "system", "content": CODE_SYSTEM_TPL.format(
-            dir=code_dir(), rounds=CODE_MAX_ROUNDS,
-            project_instructions=code_load_project_instructions())},
+        {"role": "system", "content": _code_system_prompt(chat_id)},
         {"role": "user", "content": text},
     ]
     _apply_code_preferences(history, user_id)
@@ -3179,6 +3203,7 @@ def code_continue_chat(chat_id, text, model, effort, mode, user_id=None, skills=
             history = json.loads(row["context"])
             if not isinstance(history, list) or not history or history[0].get("role") != "system":
                 raise ValueError("Der gespeicherte Chat-Kontext ist ungültig.")
+            history[0]["content"] = _code_system_prompt(chat_id)
             _apply_code_preferences(history, user_id)
             _apply_skills_to_history(history, skills or [])
             history.append({"role": "user", "content": text})
@@ -3252,6 +3277,40 @@ def code_load_chat(chat_id, user_id=None):
         return {"chat": chat_data, "messages": messages}
     finally:
         conn.close()
+
+
+def code_chat_workspace_archive(chat_id):
+    workspace = code_workspace_for_chat(chat_id)
+    workspace_root = os.path.realpath(workspace)
+    archive = tempfile.SpooledTemporaryFile(max_size=10 * 1024 * 1024, mode="w+b")
+    try:
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zipped:
+            for current, dirs, names in os.walk(workspace_root, followlinks=False):
+                dirs[:] = sorted(
+                    name for name in dirs
+                    if not os.path.islink(os.path.join(current, name))
+                )
+                for name in sorted(names):
+                    source = os.path.join(current, name)
+                    if os.path.islink(source) or not os.path.isfile(source):
+                        continue
+                    source = os.path.realpath(source)
+                    try:
+                        inside_workspace = (
+                            os.path.normcase(os.path.commonpath([workspace_root, source]))
+                            == os.path.normcase(workspace_root)
+                        )
+                    except ValueError:
+                        inside_workspace = False
+                    if not inside_workspace:
+                        continue
+                    relative = os.path.relpath(source, workspace_root).replace(os.sep, "/")
+                    zipped.write(source, relative)
+        archive.seek(0)
+        return archive
+    except Exception:
+        archive.close()
+        raise
 
 
 def code_save_assistant_turn(sess):
@@ -4306,8 +4365,18 @@ def run_stream(ctx, write):
 
 # ─────────────────────────── Claude-Code-Werkzeuge ───────────────────────────
 
-def code_safe_path(p):
-    base = os.path.realpath(code_dir())
+def code_safe_path(p, workspace=None):
+    base = os.path.realpath(workspace or code_dir())
+    configured_base = os.path.realpath(code_dir())
+    try:
+        inside_workspace_root = (
+            os.path.normcase(os.path.commonpath([configured_base, base]))
+            == os.path.normcase(configured_base)
+        )
+    except ValueError:
+        inside_workspace_root = False
+    if not inside_workspace_root:
+        return None
     target = os.path.realpath(os.path.join(base, p))
     try:
         inside_base = os.path.normcase(os.path.commonpath([base, target])) == os.path.normcase(base)
@@ -4471,9 +4540,10 @@ def code_sync_website_artifact(sess):
     chat_id = sess.get("chat_id")
     if user_id is None or not chat_id:
         return None
+    workspace = sess.get("workspace") or code_workspace_for_chat(chat_id)
     changed = []
     for raw_path in sess.get("changed_files", []):
-        full_path = code_safe_path(raw_path)
+        full_path = code_safe_path(raw_path, workspace)
         if full_path and os.path.isfile(full_path):
             relative = os.path.relpath(full_path, code_dir()).replace(os.sep, "/")
             changed.append(relative)
@@ -4549,11 +4619,13 @@ def code_sync_website_artifact(sess):
         conn.close()
 
 
-def code_load_project_instructions():
+def code_load_project_instructions(workspace=None):
     sections = []
     remaining = 24000
     for rel in ("CLAUDE.md", "AGENTS.md"):
-        path = code_safe_path(rel)
+        path = code_safe_path(rel, workspace)
+        if (not path or not os.path.isfile(path)) and workspace:
+            path = code_safe_path(rel)
         if not path or not os.path.isfile(path) or remaining <= 0:
             continue
         try:
@@ -4597,8 +4669,8 @@ def code_search_output(matches, empty_message, limit_note=None, skipped=0):
     return output
 
 
-def code_find_files(call):
-    root = code_safe_path(str(call.get("path", ".")))
+def code_find_files(call, workspace=None):
+    root = code_safe_path(str(call.get("path", ".")), workspace)
     pattern = str(call.get("pattern", "**/*")).strip()
     if not root or not os.path.isdir(root):
         return {"ok": False, "out": "Verzeichnis nicht gefunden oder außerhalb des Arbeitsverzeichnisses."}
@@ -4606,12 +4678,12 @@ def code_find_files(call):
         return {"ok": False, "out": "Dateimuster darf nicht leer sein."}
     ignored = {".git", ".hg", ".svn", "node_modules", ".venv", "venv", "__pycache__"}
     matches = []
-    base = os.path.realpath(code_dir())
+    base = os.path.realpath(workspace or code_dir())
     for current, dirs, files in os.walk(root, followlinks=False):
         dirs[:] = [name for name in dirs if name not in ignored]
         for name in files:
             full_path = os.path.join(current, name)
-            safe_path = code_safe_path(full_path)
+            safe_path = code_safe_path(full_path, workspace)
             if not safe_path:
                 continue
             relative = os.path.relpath(safe_path, base).replace(os.sep, "/")
@@ -4623,8 +4695,8 @@ def code_find_files(call):
     return {"ok": True, "out": code_search_output(matches, "Keine Dateien gefunden.")}
 
 
-def code_grep_files(call):
-    root = code_safe_path(str(call.get("path", ".")))
+def code_grep_files(call, workspace=None):
+    root = code_safe_path(str(call.get("path", ".")), workspace)
     pattern = str(call.get("pattern", ""))
     glob_pattern = str(call.get("glob", "*")).strip() or "*"
     if not root or not os.path.isdir(root):
@@ -4638,12 +4710,12 @@ def code_grep_files(call):
     ignored = {".git", ".hg", ".svn", "node_modules", ".venv", "venv", "__pycache__"}
     matches = []
     skipped = 0
-    base = os.path.realpath(code_dir())
+    base = os.path.realpath(workspace or code_dir())
     for current, dirs, files in os.walk(root, followlinks=False):
         dirs[:] = [name for name in dirs if name not in ignored]
         for name in files:
             full_path = os.path.join(current, name)
-            safe_path = code_safe_path(full_path)
+            safe_path = code_safe_path(full_path, workspace)
             if not safe_path:
                 continue
             relative = os.path.relpath(safe_path, base).replace(os.sep, "/")
@@ -4679,12 +4751,13 @@ def code_make_diff(old, new, label):
     return {"path": label, "lines": lines[:400]}
 
 
-def code_run_tool(call):
+def code_run_tool(call, workspace=None):
+    workspace = os.path.realpath(workspace or code_dir())
     kind = call.get("tool", "")
     if kind == "bash":
         cmd = str(call.get("command", ""))
         try:
-            r = subprocess.run(cmd, shell=True, cwd=code_dir(), capture_output=True,
+            r = subprocess.run(cmd, shell=True, cwd=workspace, capture_output=True,
                                text=True, timeout=60)
             out = (r.stdout or "") + (("\n" + r.stderr) if r.stderr else "")
             return {"ok": r.returncode == 0, "out": out[:4000] or "(keine Ausgabe)"}
@@ -4693,16 +4766,16 @@ def code_run_tool(call):
         except Exception as e:
             return {"ok": False, "out": str(e)}
     if kind == "ls":
-        p = code_safe_path(str(call.get("path", ".")))
+        p = code_safe_path(str(call.get("path", ".")), workspace)
         if not p or not os.path.isdir(p):
             return {"ok": False, "out": "Verzeichnis nicht gefunden."}
         return {"ok": True, "out": "\n".join(sorted(os.listdir(p))) or "(leer)"}
     if kind == "glob":
-        return code_find_files(call)
+        return code_find_files(call, workspace)
     if kind == "grep":
-        return code_grep_files(call)
+        return code_grep_files(call, workspace)
     if kind == "read":
-        p = code_safe_path(str(call.get("path", "")))
+        p = code_safe_path(str(call.get("path", "")), workspace)
         if not p or not os.path.isfile(p):
             return {"ok": False, "out": "Datei nicht gefunden."}
         try:
@@ -4711,7 +4784,7 @@ def code_run_tool(call):
         except Exception as e:
             return {"ok": False, "out": str(e)}
     if kind == "write":
-        p = code_safe_path(str(call.get("path", "")))
+        p = code_safe_path(str(call.get("path", "")), workspace)
         if not p:
             return {"ok": False, "out": "Pfad außerhalb des Arbeitsverzeichnisses."}
         content = str(call.get("content", ""))
@@ -4720,10 +4793,10 @@ def code_run_tool(call):
         if existed:
             with open(p, "r", encoding="utf-8", errors="replace") as f:
                 old = f.read()
-        os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+        os.makedirs(os.path.dirname(p) or workspace, exist_ok=True)
         with open(p, "w", encoding="utf-8") as f:
             f.write(content)
-        relative = os.path.relpath(p, code_dir()).replace(os.sep, "/")
+        relative = os.path.relpath(p, workspace).replace(os.sep, "/")
         _console_log(
             "FILE", "updated" if existed else "created", path=relative,
             bytes=len(content.encode("utf-8")), source="code",
@@ -4731,7 +4804,7 @@ def code_run_tool(call):
         return {"ok": True, "out": "Geschrieben: " + relative, "path": relative,
                 "diff": code_make_diff(old, content, relative)}
     if kind == "edit":
-        p = code_safe_path(str(call.get("path", "")))
+        p = code_safe_path(str(call.get("path", "")), workspace)
         if not p or not os.path.isfile(p):
             return {"ok": False, "out": "Datei nicht gefunden."}
         with open(p, "r", encoding="utf-8", errors="replace") as f:
@@ -4748,7 +4821,7 @@ def code_run_tool(call):
         new = old.replace(oldpart, newpart, 1)
         with open(p, "w", encoding="utf-8") as f:
             f.write(new)
-        relative = os.path.relpath(p, code_dir()).replace(os.sep, "/")
+        relative = os.path.relpath(p, workspace).replace(os.sep, "/")
         _console_log(
             "FILE", "updated", path=relative, bytes=len(new.encode("utf-8")),
             source="code",
@@ -4872,6 +4945,8 @@ def code_call_model(payload, key, write, sess):
 
 
 def code_agent_loop(sess, write):
+    sess["workspace"] = os.path.realpath(
+        sess.get("workspace") or code_workspace_for_chat(sess.get("chat_id")))
     key = get_key()
     effort, budget = CODE_EFFORTS.get(sess["effort"], ("high", 32768))
     base = {"model": sess["model"], "stream": True,
@@ -4926,7 +5001,7 @@ def code_agent_loop(sess, write):
                     write({"type": "tool_out", "text": "Vom Nutzer abgelehnt.", "bad": True})
                     results.append("Werkzeug " + kl + ": ABGELEHNT vom Nutzer.")
                     continue
-            res = code_run_tool(call)
+            res = code_run_tool(call, sess["workspace"])
             write({"type": "tool_out", "text": res["out"], "bad": not res["ok"]})
             if res["ok"] and res.get("path"):
                 sess.setdefault("changed_files", []).append(res["path"])
@@ -7202,6 +7277,45 @@ class CodeHandler(BaseHTTPRequestHandler):
                     self._send_json(404, {"error": "Chat nicht gefunden."})
                     return
                 self._send_json(200, chat)
+                return
+            download_match = re.fullmatch(
+                r"/api/code/chat/([a-f0-9]{24})/download", parsed.path)
+            if download_match:
+                chat_id = download_match.group(1)
+                conn = code_db()
+                try:
+                    owned = conn.execute(
+                        "SELECT 1 FROM code_chats WHERE id=? AND user_id=?",
+                        (chat_id, user["id"]),
+                    ).fetchone()
+                finally:
+                    conn.close()
+                if not owned:
+                    self._send_json(404, {"error": "Chat nicht gefunden."})
+                    return
+                archive = code_chat_workspace_archive(chat_id)
+                try:
+                    archive.seek(0, os.SEEK_END)
+                    size = archive.tell()
+                    archive.seek(0)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/zip")
+                    self.send_header(
+                        "Content-Disposition",
+                        'attachment; filename="openchat-code-%s.zip"' % chat_id)
+                    self.send_header("Content-Length", str(size))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.end_headers()
+                    while True:
+                        chunk = archive.read(64 * 1024)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                finally:
+                    archive.close()
                 return
             if parsed.path == "/api/code/models":
                 ensure_models()

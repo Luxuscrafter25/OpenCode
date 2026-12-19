@@ -166,7 +166,8 @@ class UnifiedAppRoutingTests(unittest.TestCase):
             with (
                 mock.patch.object(
                     server, "code_safe_path",
-                    side_effect=lambda relative: os.path.join(working_directory, relative),
+                    side_effect=lambda relative, workspace=None: os.path.join(
+                        working_directory, relative),
                 ),
                 mock.patch.object(server, "code_dir", return_value=working_directory),
                 redirect_stdout(terminal),
@@ -390,7 +391,6 @@ class UnifiedAppRoutingTests(unittest.TestCase):
     def test_code_website_files_are_saved_as_owned_previewable_artifacts(self):
         with tempfile.TemporaryDirectory() as directory:
             workspace = os.path.join(directory, "workspace")
-            os.makedirs(os.path.join(workspace, "cafe", "css"))
             database = os.path.join(directory, "code.db")
             with mock.patch.object(server, "CODE_DB_PATH", database), \
                     mock.patch.object(server, "load_config", return_value={"CODE_DIR": workspace}), \
@@ -399,8 +399,10 @@ class UnifiedAppRoutingTests(unittest.TestCase):
                 server.init_code_db()
                 chat_id, _ = server.code_start_chat(
                     "Create a cafe website", "test-model", "medium", "accept", user_id=7)
-                html_path = os.path.join(workspace, "cafe", "index.html")
-                css_path = os.path.join(workspace, "cafe", "css", "style.css")
+                chat_workspace = server.code_workspace_for_chat(chat_id)
+                os.makedirs(os.path.join(chat_workspace, "cafe", "css"))
+                html_path = os.path.join(chat_workspace, "cafe", "index.html")
+                css_path = os.path.join(chat_workspace, "cafe", "css", "style.css")
                 with open(html_path, "w", encoding="utf-8") as website:
                     website.write(
                         "<!doctype html><html><head><title>Cafe Aroma</title>"
@@ -415,7 +417,7 @@ class UnifiedAppRoutingTests(unittest.TestCase):
                 })
                 self.assertIsNotNone(artifact)
                 self.assertEqual(artifact["title"], "Cafe Aroma")
-                self.assertEqual(artifact["entry_path"], "cafe/index.html")
+                self.assertEqual(artifact["entry_path"], chat_id + "/cafe/index.html")
                 listed = server.code_list_artifacts(7)
                 self.assertEqual(len(listed), 1)
                 artifact_id = artifact["id"]
@@ -434,7 +436,7 @@ class UnifiedAppRoutingTests(unittest.TestCase):
                     payload = json.loads(body.decode("utf-8"))["artifact"]
                     self.assertIn("Welcome", next(
                         file["content"] for file in payload["files"]
-                        if file["path"] == "cafe/index.html"))
+                        if file["path"] == chat_id + "/cafe/index.html"))
                     self.assertIn("/files/index.html", payload["preview_url"])
 
                     status, content_type, preview = self.request(
@@ -470,6 +472,7 @@ class UnifiedAppRoutingTests(unittest.TestCase):
     def test_code_ui_exposes_preview_and_source_for_sandboxed_website_artifacts(self):
         status, _, page = self.request("GET", "/code")
         self.assertEqual(status, 200)
+        self.assertIn(b'id="downloadWorkspaceBtn"', page)
         self.assertIn(b'id="websiteArtifactModal"', page)
         self.assertIn(b'id="websitePreviewTab"', page)
         self.assertIn(b'id="websiteCodeTab"', page)
@@ -479,6 +482,7 @@ class UnifiedAppRoutingTests(unittest.TestCase):
         self.assertIn(b"/api/code/artifacts", script)
         self.assertIn(b"Vorschau", script)
         self.assertIn(b"isHtmlArtifactRequest", script)
+        self.assertIn(b"/download", script)
         self.assertIn(b"HTML-Datei oder Website", script)
         self.assertIn("Bei Website-Aufgaben", server.CODE_SYSTEM_TPL)
         self.assertIn("erstelle ein vollständiges, gültiges HTML-Dokument", server.CODE_SYSTEM_TPL)
@@ -525,6 +529,87 @@ class UnifiedAppRoutingTests(unittest.TestCase):
                 self.assertEqual(artifact_events[0]["artifact"]["title"], "Generated")
                 self.assertEqual(events[-1]["type"], "done")
                 self.assertEqual(len(server.code_list_artifacts(7)), 1)
+
+    def test_code_chat_workspaces_are_isolated_by_chat_id(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace_root = os.path.join(directory, "workspace")
+            os.makedirs(workspace_root)
+            with mock.patch.object(
+                server, "CODE_DB_PATH", os.path.join(directory, "code.db")
+            ), mock.patch.object(
+                server, "load_config", return_value={"CODE_DIR": workspace_root}
+            ), mock.patch.object(
+                server, "DB_PATH", os.path.join(directory, "chat.db")
+            ):
+                server.init_db()
+                server.init_code_db()
+                first_id, first_history = server.code_start_chat(
+                    "First workspace", "test-model", "medium", "accept", user_id=7)
+                second_id, second_history = server.code_start_chat(
+                    "Second workspace", "test-model", "medium", "accept", user_id=7)
+                first_workspace = server.code_workspace_for_chat(first_id)
+                second_workspace = server.code_workspace_for_chat(second_id)
+
+                self.assertNotEqual(first_workspace, second_workspace)
+                self.assertIn(first_id, first_history[0]["content"])
+                self.assertIn(second_id, second_history[0]["content"])
+                self.assertTrue(server.code_run_tool({
+                    "tool": "write", "path": "same.txt", "content": "first",
+                }, first_workspace)["ok"])
+                self.assertTrue(server.code_run_tool({
+                    "tool": "write", "path": "same.txt", "content": "second",
+                }, second_workspace)["ok"])
+
+                with open(os.path.join(first_workspace, "same.txt"), encoding="utf-8") as file:
+                    self.assertEqual(file.read(), "first")
+                with open(os.path.join(second_workspace, "same.txt"), encoding="utf-8") as file:
+                    self.assertEqual(file.read(), "second")
+                self.assertIsNone(server.code_safe_path(
+                    "../%s/same.txt" % second_id, first_workspace))
+
+    def test_code_chat_workspace_download_is_zip_and_checks_ownership(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace_root = os.path.join(directory, "workspace")
+            os.makedirs(workspace_root)
+            with mock.patch.object(
+                server, "CODE_DB_PATH", os.path.join(directory, "code.db")
+            ), mock.patch.object(
+                server, "load_config", return_value={"CODE_DIR": workspace_root}
+            ), mock.patch.object(
+                server, "DB_PATH", os.path.join(directory, "chat.db")
+            ):
+                server.init_db()
+                server.init_code_db()
+                chat_id, _ = server.code_start_chat(
+                    "Make a file", "test-model", "medium", "accept", user_id=7)
+                chat_workspace = server.code_workspace_for_chat(chat_id)
+                os.makedirs(os.path.join(chat_workspace, "src"))
+                with open(os.path.join(chat_workspace, "src", "app.py"), "w", encoding="utf-8") as file:
+                    file.write("print('owned')\n")
+                headers = {"Cookie": "pi_chat_session=test-token"}
+                download_path = "/api/code/chat/%s/download" % chat_id
+
+                with mock.patch.object(
+                    server, "user_for_token", return_value={"id": 7, "username": "owner"}
+                ):
+                    status, content_type, body = self.request(
+                        "GET", download_path, headers=headers)
+                self.assertEqual(status, 200)
+                self.assertEqual(content_type, "application/zip")
+                with zipfile.ZipFile(io.BytesIO(body)) as archive:
+                    self.assertEqual(archive.namelist(), ["src/app.py"])
+                    self.assertEqual(
+                        archive.read("src/app.py").decode("utf-8").replace("\r\n", "\n"),
+                        "print('owned')\n",
+                    )
+
+                with mock.patch.object(
+                    server, "user_for_token", return_value={"id": 8, "username": "other"}
+                ):
+                    denied = self.request("GET", download_path, headers=headers)
+                unauthenticated = self.request("GET", download_path)
+                self.assertEqual(denied[0], 404)
+                self.assertEqual(unauthenticated[0], 401)
 
     def test_same_origin_guard_rejects_cross_origin_mutations(self):
         status, _, body = self.request(
