@@ -5706,6 +5706,22 @@ def lan_ip():
         return "127.0.0.1"
 
 
+def _effective_request_scheme(handler):
+    if isinstance(handler.connection, ssl.SSLSocket):
+        return "https"
+    try:
+        peer_is_loopback = ipaddress.ip_address(handler.client_address[0]).is_loopback
+    except (IndexError, TypeError, ValueError):
+        peer_is_loopback = False
+    if peer_is_loopback:
+        forwarded_scheme = str(
+            handler.headers.get("X-Forwarded-Proto", "")
+        ).split(",", 1)[0].strip().lower()
+        if forwarded_scheme in ("http", "https"):
+            return forwarded_scheme
+    return "http"
+
+
 class ChatHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "PiChat/1.0"
@@ -5791,7 +5807,7 @@ class ChatHandler(BaseHTTPRequestHandler):
 
     def _session_cookie(self, token, clear=False):
         age = 0 if clear else SESSION_AGE
-        secure = "; Secure" if isinstance(self.connection, ssl.SSLSocket) else ""
+        secure = "; Secure" if _effective_request_scheme(self) == "https" else ""
         return "pi_chat_session=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d%s" % (
             token or "", age, secure)
 
@@ -8191,7 +8207,7 @@ class UnifiedHandler(ChatHandler, LernHandler, CodeHandler):
             return True
         try:
             parsed = urlparse(origin)
-            scheme = "https" if isinstance(self.connection, ssl.SSLSocket) else "http"
+            scheme = _effective_request_scheme(self)
             return (parsed.scheme == scheme
                     and parsed.netloc.lower() == (self.headers.get("Host") or "").lower())
         except Exception:
@@ -8221,6 +8237,20 @@ class UnifiedHandler(ChatHandler, LernHandler, CodeHandler):
 
     def do_DELETE(self):
         return self._handler_for_path().do_DELETE(self)
+
+    def do_OPTIONS(self):
+        path = urlparse(self.path).path
+        if path not in ("/api/login", "/api/register", "/api/logout"):
+            self._send_json(404, {"error": "Unbekannter Endpunkt."})
+            return
+        if not self._origin_ok():
+            self._send_json(403, {"error": "Ungültige Anfrage (Origin)."})
+            return
+        self.send_response(204)
+        self.send_header("Allow", "POST, OPTIONS")
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
 
 
 def run():
