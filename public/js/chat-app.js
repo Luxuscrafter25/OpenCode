@@ -490,12 +490,27 @@
   }
 
   /* Reasoning-Box */
+  function setThinkingShimmer(element, active) {
+    if (element) {
+      element.classList.toggle("thinking-shimmer", !!active);
+    }
+  }
+  function stopThinkingShimmer(container) {
+    if (!container) { return; }
+    var elements = container.querySelectorAll(".thinking-shimmer");
+    for (var i = 0; i < elements.length; i++) {
+      elements[i].classList.remove("thinking-shimmer");
+    }
+  }
   function buildReasoning(text, live) {
     var node = el("div", "reasoning");
     var head = el("div", "reasoning-head");
     head.innerHTML = ICONS.chev + "<span></span>";
     var label = head.getElementsByTagName("span")[0];
     label.textContent = live ? "Denkt nach \u2026" : "Denkprozess";
+    if (live) {
+      setThinkingShimmer(label, true);
+    }
     var body = el("div", "reasoning-body");
     body.textContent = text;
     node.appendChild(head);
@@ -927,6 +942,7 @@
   function startAssistantStream() {
     var wrap = el("div", "msg assistant");
     var status = el("div", "msg-status", "Verbinde mit NVIDIA \u2026");
+    setThinkingShimmer(status, true);
     wrap.appendChild(status);
     var reason = buildReasoning("", true);
     reason.node.style.display = "none";
@@ -1001,6 +1017,9 @@
     ctx.pendingContent = "";
     if (errMsg) { ctx.err.textContent = errMsg; ctx.err.style.display = ""; }
     ctx.status.style.display = "none";
+    setThinkingShimmer(ctx.status, false);
+    setThinkingShimmer(ctx.reason.label, false);
+    stopThinkingShimmer(ctx.wrap);
     ctx.md.className = "md";
     ctx.md.innerHTML = PiMD.render(ctx.content);
     bindCodeCopies(ctx.md);
@@ -1037,7 +1056,11 @@
   function handleEvent(d) {
     var ctx = streamCtx;
     if (!ctx || ctx.finished) { return; }
-    if (d.type === "status") { ctx.status.textContent = d.text; return; }
+    if (d.type === "status") {
+      ctx.status.textContent = d.text;
+      setThinkingShimmer(ctx.status, !!d.text);
+      return;
+    }
     if (d.type === "sources") { ctx.sources = Array.isArray(d.sources) ? d.sources : []; return; }
     if (d.type === "delta") {
       var near = isNearBottom();
@@ -1046,6 +1069,8 @@
         ctx.reason.node.style.display = "";
         ctx.reason.body.textContent = ctx.reasoning;
         ctx.reason.label.textContent = "Denkt nach \u2026";
+        setThinkingShimmer(ctx.status, false);
+        setThinkingShimmer(ctx.reason.label, true);
         if (!ctx.reason.userToggled) { ctx.reason.setExpanded(true); }
         ctx.reason.body.scrollTop = ctx.reason.body.scrollHeight;
       }
@@ -1055,6 +1080,8 @@
         scheduleStreamPaint(ctx);
         if (!ctx.contentStarted) {
           ctx.contentStarted = true;
+          setThinkingShimmer(ctx.status, false);
+          setThinkingShimmer(ctx.reason.label, false);
           if (!ctx.reason.userToggled) { ctx.reason.setExpanded(false); }
         }
       }
@@ -1677,15 +1704,6 @@
     document.addEventListener("keydown", function (ev) {
       if ((ev.key === "Escape" || ev.keyCode === 27) && !$("plusMenu").hidden) {
         closePlusMenu(true);
-      }
-      if ($("appView").style.display === "flex" &&
-          (ev.ctrlKey || ev.metaKey) && (ev.key === "k" || ev.key === "K")) {
-        ev.preventDefault();
-        if ($("appView").classList.contains("sidebar-collapsed") &&
-            window.innerWidth > 768) {
-          toggleSidebarCollapsed();
-        }
-        $("chatSearch").focus();
       }
     });
     $("sendBtn").onclick = function () { if (streaming) { stopStream(); } else { send(); } };

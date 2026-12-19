@@ -1252,12 +1252,87 @@
     }
   }
 
+  function initExpandingSearch() {
+    var topbar = document.getElementById("topbar");
+    var wrap = document.getElementById("chatSearchWrap");
+    var trigger = document.getElementById("chatSearchTrigger");
+    var shell = document.getElementById("chatSearchShell");
+    var input = document.getElementById("chatSearch");
+    var close = document.getElementById("chatSearchClose");
+    if (!topbar || !wrap || !trigger || !shell || !input || !close ||
+        wrap.getAttribute("data-openchat-initialized") === "true") {
+      return;
+    }
+    wrap.setAttribute("data-openchat-initialized", "true");
+
+    function openSearch() {
+      topbar.classList.add("toolbar-search-open");
+      wrap.classList.add("open");
+      trigger.setAttribute("aria-expanded", "true");
+      shell.setAttribute("aria-hidden", "false");
+      window.setTimeout(function () {
+        input.focus();
+        input.select();
+      }, 190);
+    }
+
+    function closeSearch(returnFocus) {
+      topbar.classList.remove("toolbar-search-open");
+      wrap.classList.remove("open");
+      trigger.setAttribute("aria-expanded", "false");
+      shell.setAttribute("aria-hidden", "true");
+      if (returnFocus) {
+        trigger.focus();
+      }
+    }
+
+    trigger.addEventListener("click", openSearch);
+    close.addEventListener("click", function () {
+      closeSearch(true);
+    });
+    input.addEventListener("keydown", function (event) {
+      var key = event.key || event.keyCode;
+      if (key === "Escape" || key === 27) {
+        event.preventDefault();
+        closeSearch(true);
+      }
+      if (key === "Enter" || key === 13) {
+        event.preventDefault();
+        input.blur();
+        if (window.innerWidth <= 768) {
+          var menu = document.getElementById("menuBtn");
+          if (menu) {
+            menu.click();
+          }
+        }
+      }
+    });
+    document.addEventListener("click", function (event) {
+      if (!topbar.classList.contains("toolbar-search-open")) {
+        return;
+      }
+      if (!wrap.contains(event.target)) {
+        closeSearch(false);
+      }
+    });
+    document.addEventListener("keydown", function (event) {
+      if ((event.ctrlKey || event.metaKey) &&
+          (event.key === "k" || event.key === "K" || event.keyCode === 75)) {
+        event.preventDefault();
+        openSearch();
+      }
+    });
+  }
+
   function start(page) {
     currentPage = page;
     document.body.setAttribute("data-openchat-page", page);
     document.body.classList.add("openchat-ui-enabled");
     mountSidebarActions(page);
     appendStyle();
+    if (page === "chat") {
+      initExpandingSearch();
+    }
     scanStaticIcons();
     navElement = make("nav");
     navElement.id = "openchat-floating-nav";
