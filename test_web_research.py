@@ -2,8 +2,11 @@ import email.message
 import http.client
 import io
 import json
+import os
+import tempfile
 import unittest
 import urllib.error
+from contextlib import redirect_stdout
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
@@ -11,6 +14,38 @@ import server
 
 
 class WebResearchTests(unittest.TestCase):
+    def test_search_logs_are_emitted_to_terminal_without_query_text(self):
+        event = {
+            "time": "2026-12-19T02:00:00Z",
+            "request_id": "test-request",
+            "kind": "web",
+            "query": "private search phrase",
+            "status": "failed",
+            "result_count": 0,
+            "error": "private error detail",
+        }
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            log_path = os.path.join(temporary_directory, "suche.log")
+            terminal = io.StringIO()
+            with (
+                mock.patch.object(server, "SEARCH_LOG_PATH", log_path),
+                redirect_stdout(terminal),
+            ):
+                server._append_search_log(event)
+
+            with open(log_path, "r", encoding="utf-8") as log_file:
+                saved_event = json.loads(log_file.readline())
+
+        terminal_line = terminal.getvalue()
+        self.assertIn("[WebResearch] event", terminal_line)
+        self.assertIn('request="test-request"', terminal_line)
+        self.assertIn('kind="web"', terminal_line)
+        self.assertIn('status="failed"', terminal_line)
+        self.assertIn('error="True"', terminal_line)
+        self.assertNotIn("private search phrase", terminal_line)
+        self.assertNotIn("private error detail", terminal_line)
+        self.assertEqual(saved_event["query"], "private search phrase")
+
     def test_search_plan_parser_handles_json_surrounded_by_model_text(self):
         plan = server._extract_search_plan(
             'Antwort: ```json\n{"search":true,"web_queries":["Wetter heute"],'

@@ -1,11 +1,13 @@
 import copy
 import http.client
+import io
 import json
 import os
 import tempfile
 import threading
 import unittest
 import zipfile
+from contextlib import redirect_stdout
 from unittest import mock
 
 import server
@@ -63,6 +65,51 @@ class UnifiedAppRoutingTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertTrue(content_type.startswith("text/html"))
                 self.assertIn(marker, body)
+
+    def test_http_request_logs_include_status_but_not_query_parameters(self):
+        terminal = io.StringIO()
+        with redirect_stdout(terminal):
+            status, _, _ = self.request("GET", "/code?token=private-query-value")
+
+        self.assertEqual(status, 200)
+        output = terminal.getvalue()
+        self.assertIn("[HTTP] request", output)
+        self.assertIn('method="GET"', output)
+        self.assertIn('path="/code"', output)
+        self.assertIn('status="200"', output)
+        self.assertIn("duration_ms=", output)
+        self.assertNotIn("private-query-value", output)
+
+    def test_code_file_creation_and_update_are_logged_without_contents(self):
+        terminal = io.StringIO()
+        with tempfile.TemporaryDirectory() as working_directory:
+            with (
+                mock.patch.object(
+                    server, "code_safe_path",
+                    side_effect=lambda relative: os.path.join(working_directory, relative),
+                ),
+                mock.patch.object(server, "code_dir", return_value=working_directory),
+                redirect_stdout(terminal),
+            ):
+                created = server.code_run_tool({
+                    "tool": "write",
+                    "path": "site/index.html",
+                    "content": "private generated page",
+                })
+                updated = server.code_run_tool({
+                    "tool": "edit",
+                    "path": "site/index.html",
+                    "old": "private",
+                    "new": "public",
+                })
+
+        self.assertTrue(created["ok"])
+        self.assertTrue(updated["ok"])
+        output = terminal.getvalue()
+        self.assertIn('[FILE] created path="site/index.html"', output)
+        self.assertIn('[FILE] updated path="site/index.html"', output)
+        self.assertNotIn("private generated page", output)
+        self.assertNotIn("public generated page", output)
 
     def test_shared_design_system_stylesheet_is_served_locally(self):
         status, content_type, body = self.request("GET", "/css/design-system.css")

@@ -1089,6 +1089,18 @@ def build_tls_context():
     return context, str(host or "").strip()
 
 
+def _console_log(category, event, **fields):
+    timestamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
+    details = " ".join(
+        "%s=%s" % (key, json.dumps(str(value), ensure_ascii=False))
+        for key, value in fields.items()
+    )
+    line = "%s [%s] %s" % (timestamp, category, event)
+    if details:
+        line += " " + details
+    print(line, flush=True)
+
+
 def _append_search_log(event):
     line = json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n"
     with SEARCH_LOG_LOCK:
@@ -1100,6 +1112,15 @@ def _append_search_log(event):
         with os.fdopen(descriptor, "a", encoding="utf-8") as log_file:
             log_file.write(line)
             log_file.flush()
+        _console_log(
+            "WebResearch",
+            "event",
+            request=event.get("request_id", ""),
+            kind=event.get("kind", ""),
+            status=event.get("status", ""),
+            results=event.get("result_count", 0),
+            error=bool(event.get("error")),
+        )
 
 
 def _search_log_event(request_id, kind, query, status, result_count=0, error=None):
@@ -4645,14 +4666,19 @@ def code_run_tool(call):
         if not p:
             return {"ok": False, "out": "Pfad außerhalb des Arbeitsverzeichnisses."}
         content = str(call.get("content", ""))
+        existed = os.path.isfile(p)
         old = ""
-        if os.path.isfile(p):
+        if existed:
             with open(p, "r", encoding="utf-8", errors="replace") as f:
                 old = f.read()
         os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
         with open(p, "w", encoding="utf-8") as f:
             f.write(content)
         relative = os.path.relpath(p, code_dir()).replace(os.sep, "/")
+        _console_log(
+            "FILE", "updated" if existed else "created", path=relative,
+            bytes=len(content.encode("utf-8")), source="code",
+        )
         return {"ok": True, "out": "Geschrieben: " + relative, "path": relative,
                 "diff": code_make_diff(old, content, relative)}
     if kind == "edit":
@@ -4674,6 +4700,10 @@ def code_run_tool(call):
         with open(p, "w", encoding="utf-8") as f:
             f.write(new)
         relative = os.path.relpath(p, code_dir()).replace(os.sep, "/")
+        _console_log(
+            "FILE", "updated", path=relative, bytes=len(new.encode("utf-8")),
+            source="code",
+        )
         return {"ok": True, "out": "Bearbeitet: " + relative, "path": relative,
                 "diff": code_make_diff(old, new, relative)}
     return {"ok": False, "out": "Unbekanntes Werkzeug: " + kind}
@@ -4883,7 +4913,13 @@ def make_zip():
             ):
                 if os.path.exists(p):
                     z.write(p, nm)
-        print("pi-chat.zip created (frontend only; server and keys excluded).")
+        _console_log(
+            "FILE",
+            "created",
+            path=os.path.basename(ZIP_PATH),
+            bytes=os.path.getsize(ZIP_PATH),
+            source="server-startup",
+        )
     except Exception as e:
         print("Hinweis: pi-chat.zip konnte nicht erstellt werden: %s" % e)
 
@@ -4905,6 +4941,26 @@ class ChatHandler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         pass
+
+    def parse_request(self):
+        self._request_started_at = time.perf_counter()
+        return super().parse_request()
+
+    def log_request(self, code="-", size="-"):
+        path = (urlparse(getattr(self, "path", "")).path or "/")[:200]
+        started_at = getattr(self, "_request_started_at", None)
+        duration_ms = (
+            round((time.perf_counter() - started_at) * 1000)
+            if started_at is not None else "-"
+        )
+        _console_log(
+            "HTTP",
+            "request",
+            method=getattr(self, "command", "UNKNOWN"),
+            path=path,
+            status=code,
+            duration_ms=duration_ms,
+        )
 
     def _send_json(self, code, obj, cookie=None):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -5255,6 +5311,10 @@ class ChatHandler(BaseHTTPRequestHandler):
                 except ImportError as e:
                     self._send_json(503, {"error": "Office-Export-Abhängigkeit fehlt: %s" % e})
                     return
+                _console_log(
+                    "FILE", "export_ready", name=filename, format=file_format,
+                    bytes=len(body), source="chat",
+                )
                 self.send_response(200)
                 self.send_header("Content-Type", mime)
                 self.send_header("Content-Disposition", 'attachment; filename="%s"' % filename)
@@ -6932,6 +6992,10 @@ class LernHandler(BaseHTTPRequestHandler):
                 "error": "PowerPoint-Export konnte ein Bild oder das Suchprotokoll nicht lesen."
             })
             return
+        _console_log(
+            "FILE", "export_ready", name=filename, format=file_format,
+            bytes=len(body), source="learning",
+        )
         self.send_response(200)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Disposition", 'attachment; filename="%s"' % filename)
