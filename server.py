@@ -6696,14 +6696,14 @@ def run():
     httpd.daemon_threads = True
     scheme = "https" if tls_context else "http"
     host = tls_host or lan_ip()
-    print("──────────────────────────────────────────────")
+    print("----------------------------------------------")
     print("  OpenChat läuft.")
     print("  OpenChat %s://%s:%d" % (scheme, host, CHAT_PORT))
     if tls_context and not tls_host:
         print("  Hinweis: Setze TLS_HOST auf den Hostnamen, der im Zertifikat steht.")
     print("  Code-Ordner: " + code_dir())
     print("  Beenden mit Strg+C.")
-    print("──────────────────────────────────────────────")
+    print("----------------------------------------------")
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
         while True:

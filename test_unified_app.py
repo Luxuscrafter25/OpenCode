@@ -128,7 +128,7 @@ class UnifiedAppRoutingTests(unittest.TestCase):
         self.assertIn(b"sidebar.insertBefore(tools, insertionPoint)", script)
         self.assertIn(b"mountSidebarActions(page)", script)
 
-    def test_mobile_navigation_is_inline_and_secondary_controls_move_to_sidebar(self):
+    def test_navigation_uses_minimal_icons_and_mobile_controls_move_to_sidebar(self):
         status, _, chat_page = self.request("GET", "/")
         self.assertEqual(status, 200)
         self.assertIn(b'id="openchat-mobile-brand"', chat_page)
@@ -144,7 +144,13 @@ class UnifiedAppRoutingTests(unittest.TestCase):
         self.assertIn(b'["themeBtn"]', script)
         self.assertIn(b"min-height:44px", script)
         self.assertIn(b"width:44px;min-width:44px", script)
+        self.assertIn(b"width:38px;min-width:38px", script)
+        self.assertIn(b"#openchat-floating-nav:before{display:none}", script)
         self.assertIn(b".openchat-nav-label{display:none}", script)
+        self.assertIn(b"function mountResponsiveNavigationPlacement(page)", script)
+        self.assertIn(b"openchat-sidebar-navigation", script)
+        self.assertIn(b"OpenChat Lernen", script)
+        self.assertIn(b"sidebar.insertBefore(learnSidebarNavRow, sidebar.firstChild)", script)
         self.assertNotIn(b"order:100", script)
 
     def test_legacy_frontend_asset_urls_remain_available(self):

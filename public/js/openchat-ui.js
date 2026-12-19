@@ -51,6 +51,9 @@
   var currentConfig = clone(defaults);
   var routePaths = { chat: "/", learn: "/lernen", code: "/code" };
   var navElement = null;
+  var navHomeParent = null;
+  var navHomeNextSibling = null;
+  var learnSidebarNavRow = null;
   var staticIcons = [];
   var lastConfigSignature = "";
   var configPoll = null;
@@ -77,26 +80,34 @@
     var style = make("style");
     style.id = "openchat-ui-style";
     style.textContent =
-      "#openchat-floating-nav{position:relative;z-index:20;display:flex;flex:0 0 auto;align-items:center;justify-content:center;gap:2px;width:max-content;max-width:100%;padding:3px;border:var(--nav-border-width,1px) solid var(--nav-border-color,rgba(255,255,255,.15));border-radius:11px;color:#f2f0ed;background:var(--nav-fallback,rgba(22,22,25,.96));background:var(--nav-glass,rgba(22,22,25,.88));box-shadow:inset 0 1px 0 rgba(255,255,255,.07);backdrop-filter:blur(var(--nav-blur,12px));-webkit-backdrop-filter:blur(var(--nav-blur,12px));isolation:isolate;overflow:visible}" +
-      "#openchat-floating-nav:before{content:'';position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--nav-reflection,linear-gradient(145deg,rgba(255,255,255,.1),transparent 48%));pointer-events:none}" +
+      "#openchat-floating-nav{position:relative;z-index:20;display:flex;flex:0 0 auto;align-items:center;justify-content:center;gap:2px;width:max-content;max-width:100%;min-height:40px;padding:0;border:0;border-radius:0;color:#f2f0ed;background:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;isolation:auto;overflow:visible}" +
+      "#openchat-floating-nav:before{display:none}" +
       "#openchat-floating-nav[hidden]{display:none}" +
       ".openchat-control-link{color:inherit;text-decoration:none}" +
-      ".openchat-nav-item{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;gap:8px;width:auto;min-width:72px;min-height:38px;padding:8px 11px;border:0;border-radius:8px;background:transparent;color:rgba(255,255,255,.72);font-size:13px;font-weight:500;text-decoration:none;transition:background-color var(--openchat-motion-duration,180ms) var(--openchat-motion-easing,ease-out),color var(--openchat-motion-duration,180ms) var(--openchat-motion-easing,ease-out),box-shadow var(--openchat-motion-duration,180ms) var(--openchat-motion-easing,ease-out);-webkit-tap-highlight-color:transparent}" +
-      ".openchat-nav-item:hover{background:rgba(255,255,255,.07);color:#fff}" +
+      ".openchat-nav-item{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;gap:0;width:38px;min-width:38px;height:38px;min-height:38px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--muted,#98968f);font-size:13px;font-weight:500;text-decoration:none;transition:color var(--openchat-motion-duration,180ms) var(--openchat-motion-easing,ease-out);-webkit-tap-highlight-color:transparent}" +
+      ".openchat-nav-item:hover{background:transparent;color:var(--text,#f2f0ed)}" +
       ".openchat-nav-item:focus-visible{outline:2px solid var(--nav-accent,#d9c6a5);outline-offset:2px}" +
       ".openchat-nav-item:active{filter:brightness(1.12)}" +
-      ".openchat-nav-item[aria-current=page]{background:var(--nav-pill-bg,rgba(255,255,255,.1));color:var(--nav-accent,#eee);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}" +
+      ".openchat-nav-item[aria-current=page]{background:transparent;color:var(--nav-accent,var(--accent,#d97757));box-shadow:none}" +
+      ".openchat-nav-item[aria-current=page]:after{content:'';position:absolute;right:11px;bottom:1px;left:11px;height:2px;border-radius:2px;background:currentColor}" +
       ".openchat-nav-item svg{width:18px;height:18px;flex:0 0 18px;display:block;overflow:visible}" +
-      ".openchat-nav-label{position:static;width:auto;height:auto;padding:0;margin:0;overflow:visible;clip:auto;color:inherit;font-size:13px;line-height:1;white-space:nowrap;border:0}" +
+      ".openchat-nav-label{display:none}" +
       ".openchat-nav-fallback{font-weight:700;font-size:16px}" +
       "#openchat-mobile-brand,#areaTitle{display:none}" +
+      ".openchat-sidebar-navigation{gap:0;min-height:34px;margin:0 2px;padding:0;border:0;background:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}" +
+      ".openchat-sidebar-navigation:before{display:none}" +
+      ".openchat-sidebar-navigation .openchat-nav-item{width:28px;min-width:28px;height:34px;min-height:34px;border-radius:4px}" +
+      ".openchat-sidebar-navigation .openchat-nav-item svg{width:16px;height:16px;flex-basis:16px}" +
+      ".openchat-sidebar-navigation .openchat-nav-item[aria-current=page]:after{right:9px;bottom:1px;left:9px;height:1px}" +
+      ".openchat-sidebar-nav-row{display:flex;align-items:center;gap:4px;min-height:44px;margin:0 0 10px;overflow:hidden}" +
+      ".openchat-sidebar-nav-brand{flex:1 1 auto;min-width:0;overflow:hidden;color:var(--text,#eee);font-size:13px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}" +
+      "@media(max-width:900px){.openchat-sidebar-navigation{gap:0;min-height:44px;margin:0;padding:0;border:0;border-radius:0;background:transparent!important;box-shadow:none!important;backdrop-filter:none;-webkit-backdrop-filter:none}.openchat-sidebar-navigation .openchat-nav-item{width:44px;min-width:44px;height:44px;min-height:44px;border-radius:8px}.openchat-sidebar-navigation .openchat-nav-item svg{width:18px;height:18px;flex-basis:18px}.openchat-sidebar-nav-row{display:none}}" +
       "body.openchat-ui-enabled.openchat-no-motion #openchat-floating-nav,body.openchat-ui-enabled.openchat-no-motion .openchat-nav-item{transition:none!important}" +
       "@media(max-width:900px){#topbar,header{flex-wrap:nowrap;min-width:0}#topbar{gap:4px;row-gap:0;min-height:54px;padding:6px 8px}header{gap:5px;row-gap:0;justify-content:flex-start;min-height:54px;padding:6px 9px}#openchat-floating-nav{order:0;flex:0 0 auto;gap:0;width:auto;min-height:44px;margin:0 0 0 auto;padding:0;border:0;border-radius:0;background:transparent!important;box-shadow:none!important;backdrop-filter:none;-webkit-backdrop-filter:none;isolation:auto;overflow:visible}#openchat-floating-nav:before{display:none}.openchat-nav-item{width:44px;min-width:44px;height:44px;min-height:44px;gap:0;padding:0;border-radius:8px;background:transparent!important;color:var(--muted,#98968f);box-shadow:none!important;transition:none!important}.openchat-nav-item:hover{background:rgba(255,255,255,.05)!important;color:var(--text,#f2f0ed)}.openchat-nav-item[aria-current=page]{background:transparent!important;color:var(--nav-accent,var(--accent,#d97757));box-shadow:none!important}.openchat-nav-item[aria-current=page]:after{content:'';position:absolute;right:13px;bottom:2px;left:13px;height:2px;border-radius:2px;background:currentColor}.openchat-nav-label{display:none}#openchat-mobile-brand{display:inline-flex;flex:1 1 auto;align-items:center;gap:7px;min-width:0;overflow:hidden;color:var(--text,#f2f0ed);font-size:14px;font-weight:600;letter-spacing:-.01em;text-decoration:none;white-space:nowrap}#openchat-mobile-brand .openchat-mobile-logo{color:var(--accent,#d97757);font-size:20px;line-height:1}#openchat-mobile-brand .openchat-mobile-area{color:var(--muted,#98968f);font-size:12px;font-weight:500}#menuBtn,#sidebarToggle{display:flex;flex:0 0 40px;align-items:center;justify-content:center;width:40px;height:40px;min-height:40px;padding:8px;border-radius:9px}#topbar .spacer{display:none}header .brand{flex:1 1 auto;min-width:0}header .brand-mark{flex:0 0 auto;margin-right:0}header .brand-mark svg{width:19px;height:19px}header h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}header .sub{display:none}header #learnSidebarToggle,header .header-controls:empty{display:none}#logo{display:flex;flex:0 0 18px;align-items:center;justify-content:center;margin:0}#logo svg{width:17px;height:17px}#areaTitle{display:block;flex:0 0 auto;max-width:52px;overflow:hidden;color:var(--muted,#98968f);font-size:12px;text-overflow:ellipsis;white-space:nowrap}#chatTitle{display:none}#status{display:block;flex:0 1 54px;max-width:54px;min-width:0;margin-left:auto;font-size:10px}}" +
       "@media(max-width:900px){body.openchat-ui-enabled .openchat-sidebar-tools .openchat-sidebar-action{min-height:44px}}" +
       "@media(max-width:380px){#topbar{gap:2px;padding-right:5px;padding-left:5px}header{gap:3px;padding-right:6px;padding-left:6px}#openchat-floating-nav .openchat-nav-item{width:42px;min-width:42px}#openchat-mobile-brand{gap:5px;font-size:13px}#openchat-mobile-brand .openchat-mobile-logo{font-size:18px}#areaTitle{max-width:40px}#status{flex-basis:42px;max-width:42px}}" +
       "@media(max-width:380px){#openchat-floating-nav .openchat-nav-item{width:44px;min-width:44px}}" +
       ".openchat-nav-preview{position:relative!important;width:100%!important;max-width:390px;margin:0 auto;display:flex!important}" +
-      "@media(min-width:901px){@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){#openchat-floating-nav{background:var(--nav-fallback,rgba(22,22,25,.98))!important;box-shadow:0 8px 26px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.12)}}}" +
       "@media(prefers-reduced-motion:reduce){#openchat-floating-nav,.openchat-nav-item{scroll-behavior:auto!important;transition:none!important;animation:none!important}}" +
       ".openchat-settings-backdrop{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.58)}" +
       ".openchat-settings-card{width:min(420px,100%);padding:20px;border:1px solid var(--border,#333);border-radius:18px;background:var(--card,#151515);color:var(--text,#f3f3f3);box-shadow:0 18px 60px rgba(0,0,0,.4)}" +
@@ -831,6 +842,74 @@
     window.addEventListener("resize", syncPlacement);
   }
 
+  function mountResponsiveNavigationPlacement(page) {
+    if (!navElement || !navHomeParent) {
+      return;
+    }
+    var sidebar = document.getElementById("sidebar");
+    if (page === "learn" && sidebar && !learnSidebarNavRow) {
+      learnSidebarNavRow = make("div", "openchat-sidebar-nav-row");
+      learnSidebarNavRow.appendChild(make("span", "openchat-sidebar-nav-brand", "OpenChat Lernen"));
+      sidebar.insertBefore(learnSidebarNavRow, sidebar.firstChild);
+    }
+    function sidebarIsCollapsed() {
+      if (page === "chat") {
+        var chatView = document.getElementById("appView");
+        return !!(chatView && chatView.classList.contains("sidebar-collapsed"));
+      }
+      if (page === "code") {
+        return document.body.classList.contains("sidebar-collapsed");
+      }
+      var learnLayout = document.getElementById("layout");
+      return !!(learnLayout && learnLayout.classList.contains("learn-sidebar-collapsed"));
+    }
+    function updatePlacement() {
+      var desktopSidebar = window.innerWidth > 900 && !sidebarIsCollapsed();
+      var destination = null;
+      var before = null;
+      if (desktopSidebar && page === "chat") {
+        destination = sidebar && sidebar.querySelector(".sb-head");
+        before = document.getElementById("sidebarCollapseBtn") ||
+          document.getElementById("sbClose");
+      } else if (desktopSidebar && page === "code") {
+        destination = sidebar && sidebar.querySelector(".side-head");
+        before = document.getElementById("sidebarCollapse");
+      } else if (desktopSidebar && page === "learn") {
+        if (learnSidebarNavRow && !learnSidebarNavRow.parentNode && sidebar) {
+          sidebar.insertBefore(learnSidebarNavRow, sidebar.firstChild);
+        }
+        destination = learnSidebarNavRow;
+      }
+      if (destination) {
+        navElement.classList.add("openchat-sidebar-navigation");
+        if (page === "learn" && learnSidebarNavRow && !learnSidebarNavRow.contains(navElement)) {
+          learnSidebarNavRow.appendChild(navElement);
+        } else if (navElement.parentNode !== destination) {
+          destination.insertBefore(navElement, before && before.parentNode === destination ? before : null);
+        }
+        return;
+      }
+      navElement.classList.remove("openchat-sidebar-navigation");
+      if (page === "learn" && learnSidebarNavRow && learnSidebarNavRow.parentNode) {
+        learnSidebarNavRow.parentNode.removeChild(learnSidebarNavRow);
+      }
+      if (navElement.parentNode !== navHomeParent) {
+        var reference = navHomeNextSibling && navHomeNextSibling.parentNode === navHomeParent
+          ? navHomeNextSibling : null;
+        navHomeParent.insertBefore(navElement, reference);
+      }
+    }
+    updatePlacement();
+    window.addEventListener("resize", updatePlacement);
+    var collapseTarget = page === "chat"
+      ? document.getElementById("appView")
+      : page === "code" ? document.body : document.getElementById("layout");
+    if (window.MutationObserver && collapseTarget) {
+      var observer = new MutationObserver(updatePlacement);
+      observer.observe(collapseTarget, { attributes: true, attributeFilter: ["class"] });
+    }
+  }
+
   function openRequestedView() {
     if (currentPage !== "chat") {
       return;
@@ -868,21 +947,30 @@
       var header = document.querySelector("header");
       var controls = header && header.querySelector(".header-controls");
       if (header) {
+        navHomeParent = header;
+        navHomeNextSibling = controls || null;
         header.insertBefore(navElement, controls || null);
       } else {
-        document.body.insertBefore(navElement, document.body.firstChild);
+        navHomeParent = document.body;
+        navHomeNextSibling = document.body.firstChild;
+        document.body.insertBefore(navElement, navHomeNextSibling);
       }
     } else {
       var topbar = document.getElementById("topbar");
       var anchor = topbar && (document.getElementById("modelBtn") ||
         document.getElementById("modeBtn") || document.getElementById("status"));
       if (topbar) {
+        navHomeParent = topbar;
+        navHomeNextSibling = anchor || null;
         topbar.insertBefore(navElement, anchor || null);
       } else {
-        document.body.insertBefore(navElement, document.body.firstChild);
+        navHomeParent = document.body;
+        navHomeNextSibling = document.body.firstChild;
+        document.body.insertBefore(navElement, navHomeNextSibling);
       }
     }
     applyConfig(currentConfig);
+    mountResponsiveNavigationPlacement(page);
     mountResponsiveSidebarControls(page);
     wireChatHome();
     wireLearnSidebar();
