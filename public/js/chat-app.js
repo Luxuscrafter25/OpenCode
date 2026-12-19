@@ -792,6 +792,7 @@
       $("messages").innerHTML = "";
       $("emptyState").style.display = "none";
       var msgs = (data && data.messages) || [];
+      var agentPlanRendered = false;
       for (var i = 0; i < msgs.length; i++) {
         if (msgs[i].role === "user") {
           var userMeta = msgs[i].meta || {};
@@ -799,10 +800,20 @@
         }
         else {
           var assistantMeta = msgs[i].meta || {};
+          if (!agentPlanRendered && data.agent_run &&
+              (data.agent_run.plan || agentRunIsActive(data.agent_run.state)) &&
+              assistantMeta.agent_run_id === data.agent_run.id) {
+            appendStoredAgentPlan(data.agent_run, id);
+            agentPlanRendered = true;
+          }
           assistantMeta.message_id = msgs[i].id;
           assistantMeta.feedback = msgs[i].feedback;
           addAssistantMsg(msgs[i].content, msgs[i].reasoning, assistantMeta);
         }
+      }
+      if (!agentPlanRendered && data.agent_run &&
+          (data.agent_run.plan || agentRunIsActive(data.agent_run.state))) {
+        appendStoredAgentPlan(data.agent_run, id);
       }
       renderChatList();
       scrollBottom();
@@ -1027,7 +1038,695 @@
     return { wrap: wrap, status: status, reason: reason, md: md, err: err, foot: foot,
              content: "", reasoning: "", deltaTimes: [], t0: 0, tLast: 0, finished: false,
              liveTimer: null, paintFrame: null, pendingContent: "",
-             contentStarted: false, streamId: null, toolMode: mode || null };
+             contentStarted: false, streamId: null, toolMode: mode || null,
+             agentPlan: null, agentTools: [], agentEvents: [],
+             agentEventIds: Object.create(null), agentRunId: null,
+             chatId: null, recoveryAttempts: 0 };
+  }
+  function agentStateLabel(state) {
+    var labels = {
+      RECEIVED: "Aufgabe empfangen",
+      PLANNING: "Plan wird erstellt",
+      EXECUTING: "Aufgabe wird ausgeführt",
+      VERIFYING: "Ergebnis wird geprüft",
+      FINALIZING: "Abschluss wird vorbereitet",
+      COMPLETED: "Abgeschlossen",
+      FAILED: "Fehlgeschlagen",
+      BLOCKED: "Blockiert",
+      CANCELLED: "Abgebrochen"
+    };
+    return labels[state] || "Status: " + String(state || "unbekannt");
+  }
+  function agentPhaseStatus(phase) {
+    var tasks = phase && Array.isArray(phase.tasks) ? phase.tasks : [];
+    if (!tasks.length) { return "pending"; }
+    var complete = 0, running = false, failed = false, blocked = false;
+    for (var i = 0; i < tasks.length; i++) {
+      var state = tasks[i] && tasks[i].status;
+      if (state === "completed" || state === "not_required") { complete++; }
+      else if (state === "running") { running = true; }
+      else if (state === "failed") { failed = true; }
+      else if (state === "blocked") { blocked = true; }
+    }
+    if (complete === tasks.length) { return "completed"; }
+    if (failed) { return "failed"; }
+    if (blocked) { return "blocked"; }
+    return running ? "running" : "pending";
+  }
+  function agentPlanMetrics(plan) {
+    var phases = Array.isArray(plan.phases) ? plan.phases : [];
+    var totalTasks = 0, completeTasks = 0, noToolTasks = 0, currentPhase = -1;
+    var phaseStatuses = [];
+    for (var p = 0; p < phases.length; p++) {
+      var tasks = phases[p] && Array.isArray(phases[p].tasks) ? phases[p].tasks : [];
+      var phaseStatus = agentPhaseStatus(phases[p]);
+      phaseStatuses.push(phaseStatus);
+      totalTasks += tasks.length;
+      for (var t = 0; t < tasks.length; t++) {
+        if (tasks[t] && tasks[t].status === "completed") { completeTasks++; }
+        else if (tasks[t] && tasks[t].status === "not_required") { noToolTasks++; }
+      }
+      if (currentPhase < 0 && (phaseStatus === "running" ||
+          phaseStatus === "failed" || phaseStatus === "blocked")) {
+        currentPhase = p;
+      }
+    }
+    if (currentPhase < 0) {
+      for (var next = 0; next < phaseStatuses.length; next++) {
+        if (phaseStatuses[next] === "pending") { currentPhase = next; break; }
+      }
+    }
+    return {
+      phaseCount: phases.length,
+      phaseStatuses: phaseStatuses,
+      totalTasks: totalTasks,
+      completeTasks: completeTasks,
+      noToolTasks: noToolTasks,
+      currentPhase: currentPhase
+    };
+  }
+  function agentStatusText(status) {
+    var labels = {
+      completed: "Fertig", running: "Aktiv", failed: "Fehler",
+      blocked: "Blockiert", pending: "Ausstehend", not_required: "Nicht erforderlich"
+    };
+    return labels[status] || "Ausstehend";
+  }
+  function renderAgentPhases(target, plan) {
+    var existing = target.querySelectorAll(".agent-plan-phase");
+    var openStates = [];
+    for (var i = 0; i < existing.length; i++) { openStates.push(existing[i].open); }
+    while (target.firstChild) { target.removeChild(target.firstChild); }
+    var phases = Array.isArray(plan.phases) ? plan.phases : [];
+    var statusIcons = {
+      completed: "\u2713", running: "\u25cb", failed: "!", blocked: "!",
+      not_required: "\u2014", pending: "\u25cb"
+    };
+    var metrics = agentPlanMetrics(plan);
+    for (var p = 0; p < phases.length; p++) {
+      var phase = phases[p];
+      if (!phase || !Array.isArray(phase.tasks)) { continue; }
+      var validTasks = phase.tasks.filter(function (task) { return task && task.title; });
+      var phaseStatus = metrics.phaseStatuses[p] || "pending";
+      var completed = validTasks.filter(function (task) {
+        return task.status === "completed";
+      }).length;
+      var phaseNode = el("details", "agent-plan-phase status-" + phaseStatus);
+      phaseNode.setAttribute("data-phase-index", String(p));
+      phaseNode.open = p < openStates.length ? openStates[p]
+        : phaseStatus === "running" || phaseStatus === "failed" || phaseStatus === "blocked";
+      var summary = el("summary", "agent-phase-heading");
+      var phaseNumber = String(p + 1);
+      summary.appendChild(el("span", "agent-phase-number",
+        phaseNumber.length < 2 ? "0" + phaseNumber : phaseNumber));
+      var title = el("span", "agent-plan-phase-title", phase.title || "Phase");
+      summary.appendChild(title);
+      var meta = el("span", "agent-phase-meta");
+      meta.appendChild(el("span", "agent-phase-count",
+        validTasks.length + " Aufgaben · " + completed + " erledigt"));
+      meta.appendChild(el("span", "agent-phase-status", agentStatusText(phaseStatus)));
+      summary.appendChild(meta);
+      summary.appendChild(el("span", "agent-phase-chevron", "\u2304"));
+      phaseNode.appendChild(summary);
+      var tasks = el("ul", "agent-plan-tasks");
+      for (var t = 0; t < validTasks.length; t++) {
+        var task = validTasks[t];
+        var taskState = ["completed", "running", "failed", "blocked", "not_required"]
+          .indexOf(task.status) >= 0 ? task.status : "pending";
+        var taskNode = el("li", "agent-plan-task status-" + taskState);
+        taskNode.appendChild(el("span", "agent-task-indicator",
+          statusIcons[taskState] || "\u25cb"));
+        var copy = el("div", "agent-task-copy");
+        copy.appendChild(el("strong", "agent-task-title", task.title));
+        if (task.description) {
+          var taskDescription = String(task.description);
+          if (taskDescription.length > 180) {
+            taskDescription = taskDescription.slice(0, 177) + "\u2026";
+          }
+          copy.appendChild(el("span", "agent-task-description", taskDescription));
+        }
+        if (task.output_summary && task.status !== "failed" && task.status !== "blocked") {
+          copy.appendChild(el("span", "agent-task-output-summary", task.output_summary));
+        }
+        if (task.error) {
+          copy.appendChild(el("span", "agent-plan-task-error", task.error));
+        }
+        if (task.actual_output) {
+          var diagnostic = el("details", "agent-diagnostics");
+          diagnostic.appendChild(el("summary", "", "Technische Details"));
+          diagnostic.appendChild(el("pre", "", String(task.actual_output)));
+          copy.appendChild(diagnostic);
+        }
+        taskNode.appendChild(copy);
+        tasks.appendChild(taskNode);
+      }
+      phaseNode.appendChild(tasks);
+      target.appendChild(phaseNode);
+    }
+  }
+  function agentFileLanguage(path) {
+    var extension = String(path || "").toLowerCase().split(".").pop();
+    var languages = {
+      css: "css", html: "html", js: "javascript", mjs: "javascript",
+      json: "json", md: "markdown", py: "python", sh: "bash",
+      ts: "typescript", tsx: "tsx", xml: "xml", yml: "yaml", yaml: "yaml"
+    };
+    return languages[extension] || "";
+  }
+  function agentFileIcon(path) {
+    var basename = String(path || "").split("/").pop();
+    var dot = basename.lastIndexOf(".");
+    var extension = dot > 0 ? basename.slice(dot + 1).toLowerCase() : "";
+    var icons = {
+      css: "CSS", html: "HTML", htm: "HTML", js: "JS", mjs: "JS",
+      json: "{}", md: "MD", py: "PY", sh: "SH", ts: "TS", tsx: "TS",
+      zip: "ZIP", yml: "YML", yaml: "YML"
+    };
+    return icons[extension] || (extension ? extension.slice(0, 3).toUpperCase() : "FILE");
+  }
+  function agentFileStatus(event, firstEventType) {
+    if (event.status === "running") { return "In Arbeit"; }
+    if (event.status === "failed") { return "Fehler"; }
+    if (firstEventType === "agent.file_creation_started" ||
+        firstEventType === "agent.file_created") { return "Erstellt"; }
+    if (firstEventType === "agent.file_update_started" ||
+        firstEventType === "agent.file_updated") { return "Geändert"; }
+    if (event.event_type === "agent.file_created") { return "Erstellt"; }
+    if (event.event_type === "agent.file_updated") { return "Geändert"; }
+    if (event.event_type === "agent.file_deleted") { return "Gelöscht"; }
+    return "Unverändert";
+  }
+  function updateAgentFileVisibility(panel) {
+    var items = panel.fileList.children;
+    for (var i = 0; i < items.length; i++) {
+      items[i].hidden = !panel.showAllFiles && i >= 6;
+    }
+    var hiddenCount = Math.max(0, items.length - 6);
+    panel.fileMoreButton.hidden = hiddenCount === 0;
+    panel.fileMoreButton.textContent = panel.showAllFiles
+      ? "Weniger anzeigen" : "Weitere " + hiddenCount + " Dateien";
+  }
+  function updateAgentFileItem(panel, event) {
+    if (!event.path) { return; }
+    var item = panel.files[event.path];
+    if (!item) {
+      item = {
+        node: el("li", "agent-file"), event: null,
+        firstEventType: event.event_type, lastSuccess: null
+      };
+      panel.files[event.path] = item;
+      panel.fileList.appendChild(item.node);
+    }
+    if (!item.firstEventType) { item.firstEventType = event.event_type; }
+    item.event = event;
+    if (event.status === "completed" && event.event_type !== "agent.file_unchanged") {
+      item.lastSuccess = event;
+    }
+    var fileData = item.lastSuccess || event;
+    while (item.node.firstChild) { item.node.removeChild(item.node.firstChild); }
+    var fileState = event.status === "running" || event.status === "failed"
+      ? event.status : (item.firstEventType === "agent.file_creation_started" ||
+        item.firstEventType === "agent.file_created" ? "created" :
+          (item.firstEventType === "agent.file_update_started" ||
+            item.firstEventType === "agent.file_updated" ? "updated" :
+              (item.firstEventType === "agent.file_deleted" ? "deleted" : "completed")));
+    item.node.className = "agent-file status-" + fileState;
+    var icon = el("span", "agent-file-icon", agentFileIcon(event.path));
+    icon.setAttribute("aria-hidden", "true");
+    item.node.appendChild(icon);
+    var slash = event.path.lastIndexOf("/");
+    var basename = slash >= 0 ? event.path.slice(slash + 1) : event.path;
+    var directory = slash >= 0 ? event.path.slice(0, slash) : "";
+    var fileCopy = el("span", "agent-file-copy");
+    fileCopy.appendChild(el("strong", "agent-file-name", basename));
+    if (directory) { fileCopy.appendChild(el("span", "agent-file-directory", directory)); }
+    item.node.appendChild(fileCopy);
+    item.node.appendChild(el("span", "agent-file-status",
+      agentFileStatus(event.status === "running" || event.status === "failed"
+        ? event : fileData, item.firstEventType)));
+    var added = fileData.run_added_lines !== undefined
+      ? fileData.run_added_lines : fileData.added_lines;
+    var removed = fileData.run_removed_lines !== undefined
+      ? fileData.run_removed_lines : fileData.removed_lines;
+    item.added = Number(added) || 0;
+    item.removed = Number(removed) || 0;
+    if (item.lastSuccess && (fileData.added_lines !== undefined ||
+        fileData.removed_lines !== undefined)) {
+      item.node.appendChild(el("span", "agent-file-lines",
+        "+" + item.added + " / −" + item.removed));
+    }
+    var controls = el("span", "agent-file-actions");
+    if (fileData.content_url) {
+      var open = el("button", "", "Öffnen");
+      open.type = "button";
+      open.onclick = function () { showAgentFile(panel, item.lastSuccess || item.event, "content"); };
+      controls.appendChild(open);
+    }
+    if (fileData.change_url) {
+      var diff = el("button", "", "Diff ansehen");
+      diff.type = "button";
+      diff.onclick = function () { showAgentFile(panel, item.lastSuccess || item.event, "diff"); };
+      controls.appendChild(diff);
+    }
+    if (fileData.download_url) {
+      var download = el("a", "", "Download");
+      download.href = fileData.download_url;
+      download.setAttribute("download", "");
+      controls.appendChild(download);
+    }
+    item.node.appendChild(controls);
+    var paths = Object.keys(panel.files);
+    var totalAdded = 0, totalRemoved = 0, changed = 0;
+    var created = 0, updated = 0, deleted = 0;
+    for (var i = 0; i < paths.length; i++) {
+      var entry = panel.files[paths[i]];
+      if (!entry.lastSuccess) { continue; }
+      changed++;
+      totalAdded += entry.added;
+      totalRemoved += entry.removed;
+      if (entry.firstEventType === "agent.file_creation_started" ||
+          entry.firstEventType === "agent.file_created") { created++; }
+      else if (entry.firstEventType === "agent.file_update_started" ||
+          entry.firstEventType === "agent.file_updated") { updated++; }
+      else if (entry.firstEventType === "agent.file_deleted") { deleted++; }
+    }
+    panel.fileSummary.textContent = changed + (changed === 1 ? " Datei geändert" : " Dateien geändert") +
+      " · +" + totalAdded + " / −" + totalRemoved + " Zeilen";
+    panel.fileTypeSummary.textContent =
+      created + " neu · " + updated + " geändert · " + deleted + " gelöscht";
+    updateAgentFileVisibility(panel);
+  }
+  function renderAgentDiff(panel, data) {
+    var holder = el("div", "agent-diff");
+    var lines = Array.isArray(data.diff) ? data.diff : [];
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var row = el("div", "agent-diff-line " + line.kind);
+      row.appendChild(el("span", "agent-diff-number",
+        line.old_line === null ? "" : String(line.old_line)));
+      row.appendChild(el("span", "agent-diff-number",
+        line.new_line === null ? "" : String(line.new_line)));
+      var source = el("code", "agent-diff-code");
+      source.innerHTML = PiMD.highlightCode(agentFileLanguage(data.path), line.text);
+      row.appendChild(source);
+      holder.appendChild(row);
+    }
+    if (data.diff_truncated) {
+      holder.appendChild(el("p", "agent-diff-note",
+        "Diff gekürzt; der vollständige Vorher-/Nachher-Inhalt bleibt verfügbar."));
+    }
+    return holder;
+  }
+  function renderAgentCodeContent(path, content) {
+    var language = agentFileLanguage(path);
+    var code = el("div", "agent-file-code");
+    code.innerHTML = PiMD.renderCode(language, content);
+    bindCodeCopies(code);
+    return code;
+  }
+  function showAgentFile(panel, file, mode) {
+    panel.preview.hidden = false;
+    while (panel.preview.firstChild) { panel.preview.removeChild(panel.preview.firstChild); }
+    var heading = el("div", "agent-preview-heading");
+    heading.appendChild(el("strong", "", file.path));
+    var close = el("button", "", "Schließen");
+    close.type = "button";
+    close.onclick = function () { panel.preview.hidden = true; };
+    heading.appendChild(close);
+    panel.preview.appendChild(heading);
+    var tabs = el("div", "agent-preview-tabs");
+    var contentButton = el("button", "", "Dateiinhalt");
+    contentButton.type = "button";
+    contentButton.onclick = function () { showAgentFile(panel, file, "content"); };
+    tabs.appendChild(contentButton);
+    if (file.change_url) {
+      var diffButton = el("button", "", "Diff");
+      diffButton.type = "button";
+      diffButton.onclick = function () { showAgentFile(panel, file, "diff"); };
+      tabs.appendChild(diffButton);
+    }
+    panel.preview.appendChild(tabs);
+    var body = el("div", "agent-preview-body", "Lade tatsächlichen Dateiinhalt …");
+    panel.preview.appendChild(body);
+    if (mode === "diff" && file.change_url) {
+      xhr("GET", file.change_url, null, function (err, data) {
+        if (err) {
+          body.textContent = err;
+          return;
+        }
+        while (body.firstChild) { body.removeChild(body.firstChild); }
+        body.appendChild(el("div", "agent-diff-summary",
+          "+" + data.added_lines + " / −" + data.removed_lines + " Zeilen"));
+        body.appendChild(agentDiagnosticDetails("Prüfsummen",
+          "Vorher SHA-256: " + data.before_sha256 +
+          "\nNachher SHA-256: " + data.after_sha256));
+        var viewTabs = el("div", "agent-preview-tabs");
+        var view = el("div", "agent-preview-diff-body");
+        function showVersion(version) {
+          while (view.firstChild) { view.removeChild(view.firstChild); }
+          if (version === "diff") {
+            view.appendChild(renderAgentDiff(panel, data));
+          } else {
+            view.appendChild(renderAgentCodeContent(
+              data.path, version === "before" ? data.before_content : data.after_content));
+          }
+        }
+        [
+          { key: "diff", label: "Änderungen" },
+          { key: "before", label: "Vorher" },
+          { key: "after", label: "Nachher" }
+        ].forEach(function (tab) {
+          var button = el("button", "", tab.label);
+          button.type = "button";
+          button.onclick = function () { showVersion(tab.key); };
+          viewTabs.appendChild(button);
+        });
+        showVersion("diff");
+        body.appendChild(viewTabs);
+        body.appendChild(view);
+      });
+      return;
+    }
+    if (!file.content_url) {
+      body.textContent = "Für diese Datei ist keine Textvorschau verfügbar.";
+      return;
+    }
+    xhr("GET", file.content_url, null, function (err, data) {
+      if (err) {
+        body.textContent = err;
+        return;
+      }
+      while (body.firstChild) { body.removeChild(body.firstChild); }
+      body.appendChild(el("div", "agent-diff-summary",
+        formatAgentSize(data.size)));
+      body.appendChild(agentDiagnosticDetails("SHA-256", data.sha256));
+      body.appendChild(renderAgentCodeContent(data.path, data.content));
+    });
+  }
+  function agentToolLabel(name) {
+    var labels = {
+      create_artifact: "Artefakt erstellen",
+      create_workspace_file: "Datei erstellen",
+      create_workspace_zip: "ZIP erstellen",
+      get_artifact: "Artefakt öffnen",
+      inspect_workspace: "Projekt untersuchen",
+      list_artifacts: "Artefakte durchsuchen",
+      open_webpage: "Webseite lesen",
+      read_workspace_file: "Datei lesen",
+      update_artifact: "Artefakt aktualisieren",
+      update_workspace_file: "Datei ändern",
+      validate_workspace_files: "Dateien prüfen",
+      web_search: "Webrecherche"
+    };
+    return labels[name] || "Werkzeug ausführen";
+  }
+  function agentEventTitle(event) {
+    var type = String(event.event_type || "");
+    var description = String(event.description || "");
+    var fixed = {
+      "agent.run_started": "Agent gestartet",
+      "agent.plan_created": "Arbeitsplan erstellt",
+      "agent.plan_updated": "Arbeitsplan aktualisiert",
+      "agent.phase_started": "Phase gestartet",
+      "agent.task_started": "Aufgabe gestartet",
+      "agent.task_completed": "Aufgabe abgeschlossen",
+      "agent.task_failed": "Aufgabe fehlgeschlagen",
+      "agent.tool_started": agentToolLabel(event.tool),
+      "agent.tool_completed": agentToolLabel(event.tool) + " · abgeschlossen",
+      "agent.tool_failed": agentToolLabel(event.tool) + " · fehlgeschlagen",
+      "agent.workspace_inspected": "Projektdateien untersucht",
+      "agent.file_read": "Datei gelesen",
+      "agent.file_creation_started": "Datei wird erstellt",
+      "agent.file_update_started": "Datei wird geändert",
+      "agent.file_created": "Datei erstellt",
+      "agent.file_updated": "Datei geändert",
+      "agent.file_deleted": "Datei gelöscht",
+      "agent.file_unchanged": "Dateiinhalt unverändert",
+      "agent.file_creation_failed": "Datei konnte nicht erstellt werden",
+      "agent.file_update_failed": "Datei konnte nicht geändert werden",
+      "agent.workspace_validated": "Dateien geprüft",
+      "agent.test_started": "Prüfung gestartet",
+      "agent.test_completed": "Prüfung bestanden",
+      "agent.test_failed": "Prüfung fehlgeschlagen",
+      "agent.artifact_created": "Artefakt erstellt",
+      "agent.error": "Agent-Fehler"
+    };
+    if (fixed[type]) { return fixed[type]; }
+    if (description && description.charAt(0) !== "{") { return description; }
+    return "Agent-Aktivität";
+  }
+  function readableAgentResult(event) {
+    var result = event.result;
+    if (typeof result !== "string" || !result) { return ""; }
+    var parsed = null;
+    try { parsed = JSON.parse(result); } catch (ignore) {
+      if (/^\s*[\[{]/.test(result)) {
+        return "Strukturierte Tooldaten stehen in den technischen Details.";
+      }
+    }
+    if (!parsed || typeof parsed !== "object") { return result.slice(0, 240); }
+    if (parsed.ok === false) {
+      return String(parsed.error || "Die Aktion ist fehlgeschlagen.").slice(0, 240);
+    }
+    if (parsed.path) {
+      var detail = String(parsed.path);
+      if (parsed.size) { detail += " · " + formatAgentSize(parsed.size); }
+      if (parsed.added_lines !== undefined || parsed.removed_lines !== undefined) {
+        detail += " · +" + (Number(parsed.run_added_lines) || Number(parsed.added_lines) || 0) +
+          " / −" + (Number(parsed.run_removed_lines) || Number(parsed.removed_lines) || 0) +
+          " Zeilen";
+      }
+      return detail;
+    }
+    if (Array.isArray(parsed.files)) { return parsed.files.length + " Dateien gefunden."; }
+    if (Array.isArray(parsed.checks)) {
+      var passed = parsed.checks.filter(function (check) { return check && check.ok; }).length;
+      return passed + " von " + parsed.checks.length + " Prüfungen bestanden.";
+    }
+    if (parsed.artifact && parsed.artifact.title) {
+      return "Artefakt: " + parsed.artifact.title;
+    }
+    if (Array.isArray(parsed.results)) { return parsed.results.length + " Ergebnisse gefunden."; }
+    return "Aktion abgeschlossen.";
+  }
+  function formatAgentSize(bytes) {
+    var value = Number(bytes);
+    if (!isFinite(value) || value < 0) { return ""; }
+    if (value >= 1024 * 1024) { return (value / (1024 * 1024)).toFixed(1).replace(".", ",") + " MB"; }
+    if (value >= 1024) { return (value / 1024).toFixed(1).replace(".", ",") + " KB"; }
+    return Math.round(value) + " Bytes";
+  }
+  function agentDiagnosticDetails(label, value) {
+    var details = el("details", "agent-diagnostics");
+    details.appendChild(el("summary", "", label || "Technische Details"));
+    var pre = el("pre", "");
+    pre.textContent = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+    details.appendChild(pre);
+    return details;
+  }
+  function appendAgentEvent(panel, event) {
+    if (!panel || !event || event.type !== "agent_event") { return; }
+    var eventId = event.event_id || (event.run_id + ":" + event.sequence);
+    if (eventId && panel.seen[eventId]) { return; }
+    if (eventId) { panel.seen[eventId] = true; }
+    if (event.run_id) { panel.runId = event.run_id; }
+    if (event.sequence) {
+      panel.lastSequence = Math.max(panel.lastSequence || 0, event.sequence);
+    }
+    var eventType = String(event.event_type || "");
+    if (eventType.indexOf("agent.file_") === 0 &&
+        eventType !== "agent.file_read" && event.path) {
+      updateAgentFileItem(panel, event);
+    }
+    var row = el("li", "agent-timeline-item status-" + (event.status || "info"));
+    var icon = el("span", "agent-timeline-icon",
+      event.status === "completed" ? "\u2713" :
+        (event.status === "failed" ? "!" : (event.status === "running" ? "\u25cb" : "\u2022")));
+    icon.setAttribute("aria-hidden", "true");
+    row.appendChild(icon);
+    var copy = el("span", "agent-timeline-copy");
+    copy.appendChild(el("strong", "agent-timeline-title", agentEventTitle(event)));
+    var description = String(event.description || "");
+    var descriptionContext = "";
+    if (eventType.indexOf("agent.tool_") !== 0 && description.indexOf(":") >= 0) {
+      descriptionContext = description.slice(description.indexOf(":") + 1).replace(/^\s+/, "");
+    } else if (description && description !== agentEventTitle(event) &&
+        eventType.indexOf("agent.tool_") !== 0) {
+      descriptionContext = description;
+    }
+    var resultContext = readableAgentResult(event);
+    var context = event.path ? String(event.path) :
+      (descriptionContext || resultContext || String(event.error || ""));
+    if (eventType.indexOf("agent.task_") === 0 && resultContext) {
+      context += " · " + resultContext;
+    }
+    if (event.status === "failed" && event.error && !resultContext) {
+      context += (context ? " · " : "") + String(event.error).slice(0, 180);
+    }
+    if (context) {
+      copy.appendChild(el("span", "agent-timeline-detail", context.slice(0, 300)));
+    }
+    var diagnostics = event.diagnostics;
+    if (!diagnostics && typeof event.result === "string" &&
+        /^\s*[\[{]/.test(event.result)) {
+      diagnostics = event.result;
+    }
+    if (diagnostics || (event.error && event.status === "failed")) {
+      copy.appendChild(agentDiagnosticDetails(
+        "Technische Details", diagnostics || { error: event.error }));
+    }
+    row.appendChild(copy);
+    if (event.timestamp) {
+      row.appendChild(el("time", "agent-timeline-time",
+        new Date(event.timestamp * 1000).toLocaleTimeString()));
+    }
+    panel.timeline.appendChild(row);
+  }
+  function updateAgentPlanSummary(panel, plan, state) {
+    var metrics = agentPlanMetrics(plan);
+    var current = metrics.currentPhase >= 0 ? metrics.currentPhase + 1 : metrics.phaseCount;
+    var phaseText = metrics.phaseCount
+      ? "Phase " + current + " von " + metrics.phaseCount
+      : "Arbeitsplan";
+    var completionText = metrics.completeTasks + " von " + metrics.totalTasks +
+      " Aufgaben abgeschlossen";
+    if (metrics.noToolTasks) {
+      completionText += " · " + metrics.noToolTasks + " ohne Tool";
+    }
+    panel.progress.textContent = phaseText + " · " + completionText;
+    panel.status.textContent = agentStateLabel(state);
+    panel.node.className = "agent-plan state-" + String(state || "unknown").toLowerCase();
+    panel.phases.setAttribute("aria-label",
+      "Arbeitsplan: " + phaseText + ", " + completionText);
+  }
+  function setAgentRunState(panel, state) {
+    if (!panel) { return; }
+    panel.currentState = state;
+    updateAgentPlanSummary(panel, panel.plan, state);
+    panel.activityLive.textContent = agentRunIsActive(state) ? "Live" : "Verlauf";
+  }
+  function renderAgentPlan(container, plan, state, savedTools, savedEvents, runId, chatId) {
+    if (!plan || !Array.isArray(plan.phases)) { return null; }
+    var panel = el("section", "agent-plan");
+    panel.setAttribute("aria-label", "Arbeitsplan des Agenten");
+    var header = el("header", "agent-plan-header");
+    var titleGroup = el("div", "agent-plan-title-group");
+    var headingText = el("h2", "agent-plan-title", plan.title || "Arbeitsplan");
+    titleGroup.appendChild(headingText);
+    var description = el("p", "agent-plan-description", plan.description || "");
+    if (!plan.description) { description.hidden = true; }
+    titleGroup.appendChild(description);
+    header.appendChild(titleGroup);
+    var status = el("span", "agent-plan-state", agentStateLabel(state));
+    header.appendChild(status);
+    panel.appendChild(header);
+    var progress = el("div", "agent-plan-progress");
+    progress.setAttribute("aria-live", "polite");
+    panel.appendChild(progress);
+    var phases = el("ol", "agent-plan-phases");
+    phases.setAttribute("aria-label", "Phasen und Aufgaben");
+    renderAgentPhases(phases, plan);
+    panel.appendChild(phases);
+
+    var fileSection = el("section", "agent-file-section");
+    var fileHeader = el("div", "agent-section-heading");
+    fileHeader.appendChild(el("h3", "", "Änderungen"));
+    var fileSummary = el("span", "agent-file-summary", "Noch keine Dateiänderungen.");
+    fileHeader.appendChild(fileSummary);
+    fileSection.appendChild(fileHeader);
+    var fileTypeSummary = el("div", "agent-file-type-summary", "0 neu · 0 geändert · 0 gelöscht");
+    fileSection.appendChild(fileTypeSummary);
+    var fileList = el("ul", "agent-file-list");
+    fileSection.appendChild(fileList);
+    var fileMoreButton = el("button", "agent-files-more", "");
+    fileMoreButton.type = "button";
+    fileMoreButton.hidden = true;
+    fileMoreButton.onclick = function () {
+      result.showAllFiles = !result.showAllFiles;
+      updateAgentFileVisibility(result);
+    };
+    fileSection.appendChild(fileMoreButton);
+    var preview = el("section", "agent-file-preview");
+    preview.hidden = true;
+    preview.setAttribute("aria-label", "Dateivorschau und Diff");
+    fileSection.appendChild(preview);
+    panel.appendChild(fileSection);
+
+    var activity = el("details", "agent-activity-section");
+    activity.open = agentRunIsActive(state);
+    var activityHeading = el("summary", "agent-section-heading");
+    activityHeading.appendChild(el("h3", "", "Aktivitätsverlauf"));
+    activityHeading.appendChild(el("span", "agent-activity-live",
+      agentRunIsActive(state) ? "Live" : "Verlauf"));
+    activity.appendChild(activityHeading);
+    var timeline = el("ol", "agent-timeline");
+    timeline.setAttribute("aria-label", "Tatsächliche Agent-Aktivitäten");
+    activity.appendChild(timeline);
+    panel.appendChild(activity);
+    container.appendChild(panel);
+    var result = {
+      node: panel, status: status, heading: headingText, description: description,
+      progress: progress, phases: phases, timeline: timeline, activity: activity,
+      activityLive: activityHeading.lastChild,
+      fileList: fileList, fileSummary: fileSummary, fileTypeSummary: fileTypeSummary,
+      fileMoreButton: fileMoreButton, showAllFiles: false, preview: preview,
+      files: Object.create(null), seen: Object.create(null),
+      runId: runId || null, chatId: chatId || null, lastSequence: 0, pollTimer: null,
+      currentState: state, plan: plan
+    };
+    updateAgentPlanSummary(result, plan, state);
+    var hasNewEvents = Array.isArray(savedEvents) && savedEvents.some(function (event) {
+      return event && event.type === "agent_event";
+    });
+    if (Array.isArray(savedEvents)) {
+      for (var e = 0; e < savedEvents.length; e++) {
+        appendAgentEvent(result, savedEvents[e]);
+      }
+    }
+    if (!hasNewEvents && Array.isArray(savedTools)) {
+      for (var t = 0; t < savedTools.length; t++) {
+        var saved = savedTools[t];
+        appendAgentEvent(result, {
+          type: "agent_event",
+          event_id: "legacy-tool-" + t,
+          event_type: saved.ok ? "agent.tool_completed" : "agent.tool_failed",
+          status: saved.ok ? "completed" : "failed",
+          tool: saved.tool,
+          description: agentToolLabel(saved.tool),
+          error: saved.error || ""
+        });
+      }
+    }
+    return result;
+  }
+  function updateAgentPlan(panel, plan) {
+    if (!panel || !plan || !Array.isArray(plan.phases)) { return; }
+    panel.heading.textContent = plan.title || "Arbeitsplan";
+    panel.description.textContent = plan.description || "";
+    panel.description.hidden = !plan.description;
+    panel.plan = plan;
+    renderAgentPhases(panel.phases, plan);
+    updateAgentPlanSummary(panel, plan, panel.currentState || "EXECUTING");
+  }
+  function appendStoredAgentPlan(run, chatId) {
+    var message = el("div", "msg assistant");
+    var plan = run.plan || {
+      title: "Agent arbeitet",
+      description: "Der Arbeitsplan wird erstellt.",
+      phases: []
+    };
+    var panel = renderAgentPlan(
+      message, plan, run.state, run.tools, run.events, run.id, chatId);
+    $("messages").appendChild(message);
+    if (panel && (agentRunIsActive(run.state) ||
+        (Array.isArray(run.events) && run.events.length >= 500))) {
+      panel.reloadOnCompletion = agentRunIsActive(run.state);
+      pollAgentRun(run.id, chatId, panel, null);
+    }
+  }
+  function agentRunIsActive(state) {
+    return ["RECEIVED", "PLANNING", "EXECUTING", "VERIFYING", "FINALIZING"]
+      .indexOf(String(state || "")) >= 0;
   }
   function liveStats(ctx) {
     var now = Date.now(), cutoff = now - 1000;
@@ -1078,6 +1777,14 @@
     if (es) { try { es.close(); } catch (e) {} es = null; }
     if (ctx.liveTimer) { window.clearInterval(ctx.liveTimer); ctx.liveTimer = null; }
     if (ctx.paintFrame) { window.cancelAnimationFrame(ctx.paintFrame); ctx.paintFrame = null; }
+    if (ctx.agentPlan && ctx.agentPlan.pollTimer) {
+      window.clearTimeout(ctx.agentPlan.pollTimer);
+      ctx.agentPlan.pollTimer = null;
+    }
+    if (ctx.agentPlanPollTimer) {
+      window.clearTimeout(ctx.agentPlanPollTimer);
+      ctx.agentPlanPollTimer = null;
+    }
     ctx.pendingContent = "";
     if (errMsg) { ctx.err.textContent = errMsg; ctx.err.style.display = ""; }
     ctx.status.style.display = "none";
@@ -1132,18 +1839,200 @@
     if (isNearBottom()) { scrollBottom(); }
     loadChats();
   }
+  function ensureAgentPlanPanel(ctx, run) {
+    if (ctx.agentPlan) { return; }
+    var plan = run && run.plan ? run.plan : {
+      title: "Agent arbeitet",
+      description: "Live-Ereignisse werden wiederhergestellt.",
+      phases: []
+    };
+    ctx.agentPlan = renderAgentPlan(
+      ctx.wrap, plan, run && run.state || "EXECUTING",
+      run && run.tools || [], ctx.agentEvents, ctx.agentRunId, ctx.chatId);
+  }
+  function recoverAgentRun(ctx) {
+    if (!ctx || ctx.finished || !ctx.chatId || ctx.recoveringAgentRun) { return; }
+    if (ctx.agentRunId) {
+      ensureAgentPlanPanel(ctx, null);
+      pollAgentRun(ctx.agentRunId, ctx.chatId, ctx.agentPlan, ctx);
+      return;
+    }
+    ctx.recoveringAgentRun = true;
+    xhr("GET", "/api/chats/" + encodeURIComponent(ctx.chatId), null, function (err, data) {
+      ctx.recoveringAgentRun = false;
+      if (ctx.finished) { return; }
+      var run = !err && data && data.agent_run;
+      if (run && run.id) {
+        ctx.agentRunId = run.id;
+        ensureAgentPlanPanel(ctx, run);
+        if (run.plan) { updateAgentPlan(ctx.agentPlan, run.plan); }
+        setAgentRunState(ctx.agentPlan, run.state);
+        pollAgentRun(run.id, ctx.chatId, ctx.agentPlan, ctx);
+        return;
+      }
+      ctx.status.textContent = err
+        ? "Verbindung unterbrochen; Agent-Run wird erneut gesucht."
+        : "Agent-Run wird gesucht …";
+      ctx.agentPlanPollTimer = window.setTimeout(function () {
+        ctx.agentPlanPollTimer = null;
+        recoverAgentRun(ctx);
+      }, 1200);
+    }, 15000);
+  }
+  function finishRecoveredAgentRun(ctx, data) {
+    if (!ctx || ctx.finished) { return; }
+    var state = String(data.state || "");
+    if (ctx.agentPlan) {
+      setAgentRunState(ctx.agentPlan, state);
+      if (ctx.agentPlan.pollTimer) {
+        window.clearTimeout(ctx.agentPlan.pollTimer);
+        ctx.agentPlan.pollTimer = null;
+      }
+    }
+    if (data.result) {
+      ctx.content = data.result;
+      ctx.pendingContent = "";
+      finishStream({ tps: 0, exact: true }, false, null, null);
+      return;
+    }
+    var failure = "";
+    var events = Array.isArray(data.events) ? data.events : [];
+    for (var i = events.length - 1; i >= 0; i--) {
+      if (events[i] && (events[i].error || events[i].message) &&
+          (events[i].status === "failed" || events[i].type === "error")) {
+        failure = String(events[i].error || events[i].message);
+        break;
+      }
+    }
+    finishStream(
+      liveStats(ctx), state === "CANCELLED",
+      failure || (state === "BLOCKED" ? "Agent-Lauf blockiert." :
+        (state === "FAILED" ? "Agent-Lauf fehlgeschlagen." : null)),
+      null
+    );
+  }
+  function pollAgentRun(runId, chatId, panel, liveCtx) {
+    if (!runId || !panel || panel.pollTimer || panel.polling) { return; }
+    panel.runId = runId;
+    panel.chatId = chatId;
+    function poll() {
+      if (panel.polling || panel.completed) { return; }
+      if (liveCtx && liveCtx.finished) { panel.completed = true; return; }
+      panel.polling = true;
+      var after = Number(panel.lastSequence) || 0;
+      xhr("GET", "/api/agent/runs/" + encodeURIComponent(runId) +
+        "/events?after=" + encodeURIComponent(after), null, function (err, data) {
+        panel.polling = false;
+        if (liveCtx && liveCtx.finished) { panel.completed = true; return; }
+        if (err || !data) {
+          if (liveCtx) {
+            liveCtx.status.textContent = "Verbindung unterbrochen; Agent-Ereignisse werden erneut geladen.";
+            liveCtx.status.style.display = "";
+          } else {
+            panel.status.textContent = "Verbindung unterbrochen; Wiederaufnahme läuft.";
+          }
+          panel.pollTimer = window.setTimeout(poll, 1400);
+          return;
+        }
+        var events = Array.isArray(data.events) ? data.events : [];
+        for (var i = 0; i < events.length; i++) {
+          var event = events[i];
+          if (liveCtx) {
+            handleEvent(event);
+          } else if (event.type === "agent_event") {
+            appendAgentEvent(panel, event);
+          } else if (event.type === "agent_plan_update" && event.plan) {
+            updateAgentPlan(panel, event.plan);
+          } else if (event.type === "agent_state") {
+            setAgentRunState(panel, event.state);
+          }
+        }
+        panel.lastSequence = Math.max(
+          Number(panel.lastSequence) || 0, Number(data.last_sequence) || 0);
+        if (data.has_more) {
+          panel.pollTimer = window.setTimeout(poll, 0);
+          return;
+        }
+        if (agentRunIsActive(data.state)) {
+          if (liveCtx) {
+            liveCtx.status.textContent = agentStateLabel(data.state);
+            liveCtx.status.style.display = "";
+            setThinkingShimmer(liveCtx.status, true);
+          } else {
+            setAgentRunState(panel, data.state);
+          }
+          panel.pollTimer = window.setTimeout(poll, data.has_more ? 0 : 900);
+          return;
+        }
+        panel.completed = true;
+        if (liveCtx) {
+          finishRecoveredAgentRun(liveCtx, data);
+        } else {
+          setAgentRunState(panel, data.state);
+          if (panel.reloadOnCompletion && chatId) {
+            panel.reloadOnCompletion = false;
+            openChat(chatId);
+          }
+        }
+      }, 15000);
+    }
+    poll();
+  }
   function handleEvent(d) {
     var ctx = streamCtx;
     if (!ctx || ctx.finished) { return; }
+    if (d.event_id) {
+      if (ctx.agentEventIds[d.event_id]) { return; }
+      ctx.agentEventIds[d.event_id] = true;
+    }
+    if (d.run_id) {
+      ctx.agentRunId = d.run_id;
+      if (ctx.agentPlanPollTimer) {
+        window.clearTimeout(ctx.agentPlanPollTimer);
+        ctx.agentPlanPollTimer = null;
+      }
+    }
+    if (d.type === "agent_event") {
+      ctx.agentEvents.push(d);
+      if (ctx.agentPlan) { appendAgentEvent(ctx.agentPlan, d); }
+      return;
+    }
     if (d.type === "agent_state") {
-      ctx.status.textContent = d.state === "COMPLETED"
-        ? "Agent abgeschlossen"
-        : d.state === "FAILED"
-          ? "Agent fehlgeschlagen"
-          : "Agent: " + d.state;
+      ctx.status.textContent = agentStateLabel(d.state);
       ctx.status.style.display = "";
       setThinkingShimmer(ctx.status, d.state !== "COMPLETED" &&
-        d.state !== "FAILED");
+        d.state !== "FAILED" && d.state !== "BLOCKED" &&
+        d.state !== "CANCELLED");
+      if (ctx.agentPlan) { setAgentRunState(ctx.agentPlan, d.state); }
+      return;
+    }
+    if (d.type === "agent_plan") {
+      ctx.agentPlan = renderAgentPlan(
+        ctx.wrap, d.plan, "PLANNING", ctx.agentTools, ctx.agentEvents,
+        ctx.agentRunId, ctx.chatId);
+      if (!ctx.agentPlan) {
+        ctx.err.textContent = "Der Agent hat einen ungültigen Arbeitsplan geliefert.";
+        ctx.err.style.display = "";
+      }
+      return;
+    }
+    if (d.type === "agent_plan_update") {
+      if (ctx.agentPlan) {
+        updateAgentPlan(ctx.agentPlan, d.plan);
+        setAgentRunState(ctx.agentPlan, "EXECUTING");
+      } else {
+        ctx.agentPlan = renderAgentPlan(
+          ctx.wrap, d.plan, "EXECUTING", ctx.agentTools, ctx.agentEvents,
+          ctx.agentRunId, ctx.chatId);
+      }
+      return;
+    }
+    if (d.type === "agent_tool") {
+      ctx.agentTools.push({
+        tool: d.tool,
+        ok: !!d.ok,
+        error: String(d.error || "")
+      });
       return;
     }
     if (d.type === "agent_status") {
@@ -1202,7 +2091,16 @@
     };
     es.onerror = function () {
       if (streamCtx && !streamCtx.finished) {
-        finishStream(liveStats(streamCtx), false, "Verbindung zum Server unterbrochen.");
+        var ctx = streamCtx;
+        if (ctx.toolMode === "agent_mode") {
+          if (es) { try { es.close(); } catch (e) {} es = null; }
+          ctx.status.textContent = "Verbindung unterbrochen; Agent-Run wird wiederhergestellt …";
+          ctx.status.style.display = "";
+          setThinkingShimmer(ctx.status, true);
+          recoverAgentRun(ctx);
+        } else {
+          finishStream(liveStats(ctx), false, "Verbindung zum Server unterbrochen.");
+        }
       }
     };
   }
@@ -1265,7 +2163,8 @@
       web_search: toolMode === "web_search",
       deep_research: toolMode === "deep_research",
       travel_mode: toolMode === "travel_mode",
-      agent_mode: toolMode === "agent_mode"
+      agent_mode: toolMode === "agent_mode",
+      agent_write_allowed: toolMode === "agent_mode" && $("agentWriteConsent").checked
     };
     var sentCreationMode = creationMode;
     var sentToolMode = toolMode;
@@ -1295,6 +2194,7 @@
       setToolMode(null);
       var ctx = startAssistantStream(sentToolMode);
       ctx.streamId = data.stream_id;
+      ctx.chatId = data.chat_id;
       streamCtx = ctx;
       openES(data.stream_id);
       loadChats();
@@ -1579,6 +2479,8 @@
     var chip = $("toolModeChip");
     chip.hidden = !toolMode;
     $("toolModeName").textContent = toolMode ? toolModeLabels[toolMode] : "";
+    $("agentWriteConsentRow").hidden = toolMode !== "agent_mode";
+    if (toolMode !== "agent_mode") { $("agentWriteConsent").checked = false; }
     var items = document.querySelectorAll(".tool-mode");
     for (var i = 0; i < items.length; i++) {
       items[i].setAttribute("aria-checked",

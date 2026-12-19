@@ -22,6 +22,17 @@
   --motion-fast: 140ms;
   --motion-normal: 190ms;
   --motion-ease: cubic-bezier(.2, .7, .2, 1);
+  --agent-active: #67b4ee;
+  --agent-active-soft: rgba(103, 180, 238, .09);
+  --agent-success: #42bd83;
+  --agent-success-soft: rgba(66, 189, 131, .09);
+  --agent-running: var(--accent);
+  --agent-warning: #ddb15e;
+  --agent-warning-soft: rgba(221, 177, 94, .1);
+  --agent-error: #e47d77;
+  --agent-error-soft: rgba(228, 125, 119, .1);
+  --agent-pending: #a39d95;
+  --agent-rail: rgba(163, 157, 149, .24);
 }
 
 html[data-theme="light"] {
@@ -38,6 +49,17 @@ html[data-theme="light"] {
   --bubble: #eeece7;
   --code-bg: #f1efea;
   --shadow: 0 8px 28px rgba(60, 48, 34, .1);
+  --agent-active: #2874a8;
+  --agent-active-soft: rgba(40, 116, 168, .08);
+  --agent-success: #267c52;
+  --agent-success-soft: rgba(38, 124, 82, .08);
+  --agent-running: var(--accent);
+  --agent-warning: #946914;
+  --agent-warning-soft: rgba(148, 105, 20, .09);
+  --agent-error: #b5413b;
+  --agent-error-soft: rgba(181, 65, 59, .08);
+  --agent-pending: #77716a;
+  --agent-rail: rgba(119, 113, 106, .25);
 }
 
 body.openchat-ui-enabled {

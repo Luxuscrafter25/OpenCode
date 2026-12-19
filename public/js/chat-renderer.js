@@ -162,6 +162,9 @@ var PiMD = (function () {
       esc(block.lang || "plain") + '">' + highlightCode(block.lang, block.code) +
       "</code></pre></div>";
   }
+  function renderCode(lang, source) {
+    return codeHtml({ lang: String(lang || ""), code: String(source == null ? "" : source) });
+  }
   function splitTableRow(row) {
     row = String(row).replace(/^\s*\|/, "").replace(/\|\s*$/, "");
     var cells = [], cell = "", i, ch;
@@ -410,5 +413,12 @@ var PiMD = (function () {
     flushPara(); closeLists(0);
     return html;
   }
-  return { esc: esc, render: render, fmtInt: fmtInt, fmtRate: fmtRate };
+  return {
+    esc: esc,
+    highlightCode: highlightCode,
+    render: render,
+    renderCode: renderCode,
+    fmtInt: fmtInt,
+    fmtRate: fmtRate
+  };
 })();

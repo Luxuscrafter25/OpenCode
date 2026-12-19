@@ -46,6 +46,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, urlencode, unquote, quote
 from html import unescape as _html_unescape
 from openchat_services import artifact_service
+from openchat_agent import file_changes
 from openchat_agent.runtime import run_agent
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -2695,6 +2696,210 @@ def code_workspace_for_chat(chat_id):
     return workspace
 
 
+def agent_workspace_for_chat(chat_id):
+    chat_id = str(chat_id or "")
+    if not re.fullmatch(r"\d{1,20}", chat_id):
+        raise ValueError("Ungültige Chat-ID für den Agent-Arbeitsbereich.")
+    code_root = os.path.realpath(code_dir())
+    base = os.path.join(code_root, "agent_chats")
+    if os.path.lexists(base) and (
+            os.path.islink(base)
+            or os.path.normcase(os.path.realpath(base)) != os.path.normcase(base)):
+        raise ValueError("Der Agent-Arbeitsbereich darf kein symbolischer Link sein.")
+    os.makedirs(base, exist_ok=True)
+    if os.path.islink(base) or os.path.normcase(os.path.realpath(base)) != os.path.normcase(base):
+        raise ValueError("Der Agent-Arbeitsbereich darf kein symbolischer Link sein.")
+    candidate = os.path.join(base, chat_id)
+    if os.path.lexists(candidate) and (
+            os.path.islink(candidate)
+            or os.path.normcase(os.path.realpath(candidate)) != os.path.normcase(candidate)):
+        raise ValueError("Ungültiger Agent-Arbeitsbereich.")
+    os.makedirs(candidate, exist_ok=True)
+    workspace = os.path.realpath(candidate)
+    try:
+        inside_base = (
+            os.path.normcase(os.path.commonpath([base, workspace])) == os.path.normcase(base)
+            and os.path.normcase(workspace) == os.path.normcase(candidate)
+        )
+    except ValueError:
+        inside_base = False
+    if not inside_base or os.path.islink(candidate):
+        raise ValueError("Ungültiger Agent-Arbeitsbereich.")
+    return workspace
+
+
+def agent_workspace_file(chat_id, relative_path):
+    relative_path = str(relative_path or "").replace("\\", "/").strip()
+    parts = relative_path.split("/")
+    if (not relative_path or relative_path.startswith("/") or "\x00" in relative_path
+            or any(part in ("", ".", "..") for part in parts)
+            or len(relative_path.encode("utf-8")) > 512):
+        raise ValueError("Ungültiger oder unsicherer Arbeitsbereichspfad.")
+    workspace = os.path.realpath(agent_workspace_for_chat(chat_id))
+    candidate = os.path.join(workspace, *parts)
+    target = os.path.realpath(candidate)
+    try:
+        inside_workspace = (
+            os.path.normcase(os.path.commonpath([workspace, target]))
+            == os.path.normcase(workspace)
+            and os.path.normcase(target) == os.path.normcase(candidate)
+        )
+    except ValueError:
+        inside_workspace = False
+    if not inside_workspace:
+        raise ValueError("Der Pfad liegt außerhalb des Agent-Arbeitsbereichs.")
+    return workspace, target, "/".join(parts)
+
+
+def agent_workspace_write(chat_id, run_id, relative_path, content,
+                          replace_existing, emit_event):
+    workspace, full_path, relative = agent_workspace_file(chat_id, relative_path)
+    if not isinstance(content, str):
+        return {"ok": False, "error": "Dateiinhalt muss Text sein."}
+    encoded = content.encode("utf-8")
+    if len(encoded) > 2 * 1024 * 1024:
+        return {"ok": False, "error": "Datei überschreitet 2 MB."}
+    if replace_existing:
+        if not os.path.isfile(full_path) or os.path.islink(full_path):
+            return {"ok": False, "error": "Zu aktualisierende Datei fehlt oder ist unsicher."}
+        if os.path.normcase(os.path.realpath(full_path)) != os.path.normcase(full_path):
+            return {"ok": False, "error": "Zu aktualisierende Datei liegt außerhalb des Workspaces."}
+        try:
+            with open(full_path, "r", encoding="utf-8") as source:
+                before_content = source.read()
+        except UnicodeDecodeError:
+            return {"ok": False, "error": "Binärdateien können nicht als Text bearbeitet werden."}
+    else:
+        if os.path.lexists(full_path):
+            return {"ok": False, "error": "Datei existiert bereits; sie wurde nicht überschrieben."}
+        before_content = ""
+
+    current_size = 0
+    current_count = 0
+    for current, dirs, names in os.walk(workspace, followlinks=False):
+        dirs[:] = [name for name in dirs if not os.path.islink(os.path.join(current, name))]
+        for filename in names:
+            existing = os.path.join(current, filename)
+            if os.path.islink(existing) or not os.path.isfile(existing):
+                continue
+            current_count += 1
+            current_size += os.path.getsize(existing)
+    if not replace_existing and current_count >= 200:
+        return {"ok": False, "error": "Workspace-Limit erreicht (200 Dateien)."}
+    projected_size = current_size - (len(before_content.encode("utf-8")) if replace_existing else 0)
+    if projected_size + len(encoded) > 20 * 1024 * 1024:
+        return {"ok": False, "error": "Workspace-Limit erreicht (20 MB)."}
+
+    event_type = "agent.file_update_started" if replace_existing \
+        else "agent.file_creation_started"
+    emit_event(
+        event_type,
+        "Datei wird %s: %s" % ("aktualisiert" if replace_existing else "erstellt", relative),
+        path=relative, status="running",
+    )
+    os.makedirs(os.path.dirname(full_path), exist_ok=True)
+    workspace, full_path, relative = agent_workspace_file(chat_id, relative)
+    temporary_path = None
+    created_file = False
+    try:
+        if replace_existing:
+            descriptor, temporary_path = tempfile.mkstemp(
+                prefix=".openchat-write-", dir=os.path.dirname(full_path))
+            with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as output:
+                output.write(content)
+                output.flush()
+                os.fsync(output.fileno())
+            if os.path.islink(full_path) or not os.path.isfile(full_path):
+                raise ValueError("Zu aktualisierende Datei wurde zwischenzeitlich verändert.")
+            if os.path.normcase(os.path.realpath(full_path)) != os.path.normcase(full_path):
+                raise ValueError("Datei liegt nicht mehr im freigegebenen Workspace.")
+            os.replace(temporary_path, full_path)
+            temporary_path = None
+        else:
+            output = open(full_path, "x", encoding="utf-8", newline="")
+            created_file = True
+            with output:
+                output.write(content)
+                output.flush()
+                os.fsync(output.fileno())
+        if not os.path.isfile(full_path) or os.path.islink(full_path):
+            raise OSError("Geschriebene Datei konnte nicht erneut gelesen werden.")
+        with open(full_path, "r", encoding="utf-8") as saved:
+            after_content = saved.read()
+    except (OSError, UnicodeDecodeError, ValueError) as error:
+        if created_file and os.path.isfile(full_path) and not os.path.islink(full_path):
+            try:
+                os.remove(full_path)
+            except OSError:
+                pass
+        emit_event(
+            "agent.file_creation_failed" if not replace_existing else "agent.file_update_failed",
+            "Datei konnte nicht gespeichert werden: %s" % relative,
+            path=relative, status="failed", error=str(error)[:500],
+        )
+        return {"ok": False, "error": str(error)[:500], "path": relative}
+    finally:
+        if temporary_path and os.path.exists(temporary_path):
+            os.remove(temporary_path)
+
+    expected_hash = hashlib.sha256(encoded).hexdigest()
+    actual_hash = hashlib.sha256(after_content.encode("utf-8")).hexdigest()
+    if actual_hash != expected_hash:
+        return {
+            "ok": False,
+            "error": "Prüfsumme der erneut gelesenen Datei stimmt nicht überein.",
+            "path": relative,
+        }
+    conn = db()
+    try:
+        with conn:
+            change = file_changes.record_file_change(
+                conn, run_id, chat_id, relative, before_content, after_content)
+    finally:
+        conn.close()
+    if change.get("changed"):
+        event_type = "agent.file_updated" if replace_existing else "agent.file_created"
+        description = "Datei %s: %s" % (
+            "aktualisiert" if replace_existing else "erstellt", relative)
+    else:
+        event_type = "agent.file_unchanged"
+        description = "Dateiinhalt unverändert: %s" % relative
+    content_url = "/api/agent/workspaces/%s/content?path=%s" % (
+        chat_id, quote(relative, safe="/"))
+    change_url = (
+        "/api/agent/runs/%s/changes/%s" % (run_id, change["change_id"])
+        if change.get("change_id") else None
+    )
+    emit_event(
+        event_type, description, path=relative,
+        status="completed", size=change["size"],
+        sha256=change["after_sha256"],
+        previous_sha256=change["before_sha256"],
+        added_lines=change["added_lines"],
+        removed_lines=change["removed_lines"],
+        run_added_lines=change.get("run_added_lines", change["added_lines"]),
+        run_removed_lines=change.get("run_removed_lines", change["removed_lines"]),
+        change_id=change.get("change_id"),
+        diff_available=change["diff_available"],
+        content_url=content_url, change_url=change_url,
+    )
+    return {
+        "ok": True,
+        "path": relative,
+        "size": change["size"],
+        "sha256": change["after_sha256"],
+        "previous_sha256": change["before_sha256"],
+        "added_lines": change["added_lines"],
+        "removed_lines": change["removed_lines"],
+        "run_added_lines": change.get("run_added_lines", change["added_lines"]),
+        "run_removed_lines": change.get("run_removed_lines", change["removed_lines"]),
+        "change_id": change.get("change_id"),
+        "diff_available": change["diff_available"],
+        "content_url": content_url,
+        "change_url": change_url,
+    }
+
+
 def key_ok(key):
     return bool(key)
 
@@ -2793,7 +2998,18 @@ def init_db():
             created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_agent_runs_owner ON agent_runs(user_id,updated_at DESC);
         CREATE INDEX IF NOT EXISTS idx_agent_tool_logs_run ON agent_tool_logs(run_id,created_at);
+        CREATE TABLE IF NOT EXISTS agent_events(
+            id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            sequence INTEGER NOT NULL,
+            event_type TEXT NOT NULL,
+            event_json TEXT NOT NULL,
+            created_at REAL NOT NULL,
+            UNIQUE(run_id,sequence));
+        CREATE INDEX IF NOT EXISTS idx_agent_events_run_sequence
+            ON agent_events(run_id,sequence);
         """)
+        file_changes.init_schema(conn)
         conn.commit()
         artifact_service.init_schema(DB_PATH)
         os.makedirs(ARTIFACT_DIR, exist_ok=True)
@@ -4634,8 +4850,6 @@ def build_payload(ctx):
 def run_stream(ctx, write):
     key = get_key()
     if ctx.get("agent_mode"):
-        write({"type": "agent_state", "state": "RECEIVED"})
-        write({"type": "agent_status", "text": "Aufgabe wurde vom Agenten empfangen."})
         run_id = secrets.token_hex(16)
         now = time.time()
         conn = db()
@@ -4649,6 +4863,16 @@ def run_stream(ctx, write):
                 )
         finally:
             conn.close()
+
+        def emit_agent_action(event_type, description, **details):
+            payload = {
+                "type": "agent_event",
+                "event_type": event_type,
+                "description": description,
+                "status": details.pop("status", "completed"),
+            }
+            payload.update(details)
+            persist_agent_event(payload)
 
         def agent_tool_executor(name, arguments):
             result = None
@@ -4677,9 +4901,9 @@ def run_stream(ctx, write):
                     str(arguments.get("artifact_id") or "").strip())
                 result = {"ok": bool(artifact), "artifact": artifact}
             elif name == "create_artifact":
-                if arguments.get("confirmed") is not True:
+                if ctx.get("agent_write_allowed") is not True:
                     result = {"ok": False,
-                              "error": "Schreibaktion erfordert bestätigte Berechtigung (confirmed=true)."}
+                              "error": "Für diesen Lauf wurde kein Artefakt-Schreibzugriff bestätigt."}
                 else:
                     try:
                         artifact = artifact_service.create_artifact(
@@ -4693,12 +4917,20 @@ def run_stream(ctx, write):
                             "Durch Agent-Modus erstellt",
                         )
                         result = {"ok": True, "artifact": artifact}
+                        emit_agent_action(
+                            "agent.artifact_created",
+                            "Artefakt erstellt: %s" % artifact["title"],
+                            status="completed",
+                            artifact_id=artifact["id"],
+                            artifact_title=artifact["title"],
+                            file_count=len(artifact.get("files") or []),
+                        )
                     except ValueError as error:
                         result = {"ok": False, "error": str(error)}
             elif name == "update_artifact":
-                if arguments.get("confirmed") is not True:
+                if ctx.get("agent_write_allowed") is not True:
                     result = {"ok": False,
-                              "error": "Schreibaktion erfordert bestätigte Berechtigung (confirmed=true)."}
+                              "error": "Für diesen Lauf wurde kein Artefakt-Schreibzugriff bestätigt."}
                 else:
                     try:
                         artifact = artifact_service.update_artifact(
@@ -4715,46 +4947,215 @@ def run_stream(ctx, write):
             else:
                 chat_id = str(ctx.get("chat_id") or "")
                 if name == "inspect_workspace":
-                    if not re.fullmatch(r"\d+", chat_id):
-                        result = {"ok": False, "error": "Kein Code-Workspace für diesen Chat."}
-                    elif not os.path.isdir(code_workspace_for_chat(chat_id)):
-                        result = {"ok": False, "error": "Workspace existiert nicht."}
-                    else:
-                        workspace = code_workspace_for_chat(chat_id)
-                        files = []
-                        for current, dirs, names in os.walk(workspace, followlinks=False):
-                            dirs[:] = sorted(name for name in dirs
-                                             if name not in CODE_ARTIFACT_IGNORED_DIRS)
-                            for filename in sorted(names):
-                                full = os.path.join(current, filename)
-                                if os.path.islink(full):
-                                    continue
-                                files.append(os.path.relpath(full, workspace).replace(os.sep, "/"))
-                                if len(files) >= 200:
-                                    break
+                    workspace = agent_workspace_for_chat(chat_id)
+                    files = []
+                    for current, dirs, names in os.walk(workspace, followlinks=False):
+                        dirs[:] = sorted(
+                            name for name in dirs
+                            if name not in CODE_ARTIFACT_IGNORED_DIRS
+                            and not os.path.islink(os.path.join(current, name))
+                        )
+                        for filename in sorted(names):
+                            full = os.path.join(current, filename)
+                            if os.path.islink(full):
+                                continue
+                            files.append(
+                                os.path.relpath(full, workspace).replace(os.sep, "/"))
                             if len(files) >= 200:
                                 break
-                        result = {"ok": True, "files": files}
+                        if len(files) >= 200:
+                            break
+                    result = {"ok": True, "files": files}
+                    emit_agent_action(
+                        "agent.workspace_inspected",
+                        "Workspace untersucht: %d Dateien gefunden." % len(files),
+                        status="completed", file_count=len(files),
+                    )
                 elif name == "read_workspace_file":
-                    if not re.fullmatch(r"\d+", chat_id):
-                        result = {"ok": False, "error": "Kein Code-Workspace für diesen Chat."}
+                    workspace, full, relative = agent_workspace_file(
+                        chat_id, arguments.get("path"))
+                    if not os.path.isfile(full) or os.path.islink(full) \
+                            or os.path.getsize(full) > 2 * 1024 * 1024:
+                        result = {"ok": False, "error": "Datei nicht lesbar oder zu groß."}
                     else:
-                        workspace = code_workspace_for_chat(chat_id)
-                        relative = str(arguments.get("path") or "").replace("\\", "/").strip()
-                        if not relative or relative.startswith("/") or ".." in relative.split("/"):
-                            result = {"ok": False, "error": "Unsicherer Workspace-Pfad."}
+                        try:
+                            with open(full, "r", encoding="utf-8") as source:
+                                content = source.read()
+                            content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+                            content_url = "/api/agent/workspaces/%s/content?path=%s" % (
+                                chat_id, quote(relative, safe="/"))
+                            result = {
+                                "ok": True, "path": relative, "content": content,
+                                "size": len(content.encode("utf-8")),
+                                "sha256": content_hash,
+                                "content_url": content_url,
+                            }
+                            emit_agent_action(
+                                "agent.file_read", "Datei gelesen: %s" % relative,
+                                path=relative, status="completed",
+                                size=result["size"], sha256=content_hash,
+                                content_url=content_url,
+                            )
+                        except UnicodeDecodeError:
+                            result = {"ok": False, "error": "Datei ist keine UTF-8-Textdatei."}
+                elif name in ("create_workspace_file", "update_workspace_file"):
+                    result = agent_workspace_write(
+                        chat_id, run_id, arguments.get("path"),
+                        arguments.get("content"),
+                        name == "update_workspace_file",
+                        emit_agent_action,
+                    )
+                elif name == "create_workspace_zip":
+                    archive_path = arguments.get("archive_path")
+                    _, archive_target, archive_relative = agent_workspace_file(
+                        chat_id, archive_path)
+                    file_paths = arguments.get("files")
+                    if (not isinstance(file_paths, list)
+                            or not 1 <= len(file_paths) <= 80
+                            or any(not isinstance(item, str) for item in file_paths)):
+                        result = {
+                            "ok": False,
+                            "error": "ZIP benötigt 1 bis 80 gültige Dateipfade.",
+                        }
+                    elif archive_relative.lower().endswith(".zip") is False:
+                        result = {"ok": False, "error": "ZIP-Dateiname muss auf .zip enden."}
+                    else:
+                        selected = []
+                        seen_paths = set()
+                        total_size = 0
+                        for requested_path in file_paths:
+                            _, source_path, relative = agent_workspace_file(
+                                chat_id, requested_path)
+                            normalized = relative.casefold()
+                            if normalized in seen_paths:
+                                raise ValueError("ZIP-Dateiliste enthält doppelte Pfade.")
+                            seen_paths.add(normalized)
+                            basename = os.path.basename(relative).casefold()
+                            extension = os.path.splitext(basename)[1]
+                            if (basename.startswith(".env") or extension in
+                                    (".key", ".pem", ".p12", ".pfx", ".db", ".sqlite")
+                                    or "secret" in basename or "credential" in basename):
+                                raise ValueError("Private oder geheime Dateien dürfen nicht gepackt werden.")
+                            if (not os.path.isfile(source_path) or os.path.islink(source_path)
+                                    or os.path.normcase(os.path.realpath(source_path))
+                                    != os.path.normcase(source_path)):
+                                raise ValueError("ZIP-Datei fehlt oder ist unsicher.")
+                            size = os.path.getsize(source_path)
+                            total_size += size
+                            if total_size > 20 * 1024 * 1024:
+                                raise ValueError("ZIP-Inhalt überschreitet 20 MB.")
+                            selected.append((source_path, relative))
+                        archive = io.BytesIO()
+                        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zipped:
+                            for source_path, relative in selected:
+                                zipped.write(source_path, relative)
+                        archive_bytes = archive.getvalue()
+                        with zipfile.ZipFile(io.BytesIO(archive_bytes), "r") as checked:
+                            bad_file = checked.testzip()
+                            members = checked.namelist()
+                        if bad_file:
+                            result = {"ok": False, "error": "ZIP-Integritätsprüfung fehlgeschlagen."}
+                        elif len(archive_bytes) > 20 * 1024 * 1024:
+                            result = {"ok": False, "error": "Erzeugtes ZIP überschreitet 20 MB."}
                         else:
-                            full = os.path.realpath(os.path.join(workspace, *relative.split("/")))
-                            if os.path.commonpath((os.path.realpath(workspace), full)) != os.path.realpath(workspace):
-                                result = {"ok": False, "error": "Pfad außerhalb des Workspace."}
-                            elif not os.path.isfile(full) or os.path.getsize(full) > 2 * 1024 * 1024:
-                                result = {"ok": False, "error": "Datei nicht lesbar oder zu groß."}
+                            os.makedirs(os.path.dirname(archive_target), exist_ok=True)
+                            try:
+                                with open(archive_target, "xb") as output:
+                                    output.write(archive_bytes)
+                            except FileExistsError:
+                                result = {"ok": False, "error": "ZIP-Datei existiert bereits; sie wurde nicht überschrieben."}
                             else:
-                                try:
-                                    with open(full, "r", encoding="utf-8") as source:
-                                        result = {"ok": True, "path": relative, "content": source.read()}
-                                except UnicodeDecodeError:
-                                    result = {"ok": False, "error": "Datei ist keine UTF-8-Textdatei."}
+                                result = {
+                                    "ok": True,
+                                    "path": archive_relative,
+                                    "download_url": "/api/agent/workspaces/%s/files/%s"
+                                                    % (chat_id, quote(archive_relative, safe="/")),
+                                    "files": members,
+                                    "size": len(archive_bytes),
+                                    "sha256": hashlib.sha256(archive_bytes).hexdigest(),
+                                    "integrity": "passed",
+                                }
+                                emit_agent_action(
+                                    "agent.file_created",
+                                    "ZIP erstellt und Integrität geprüft: %s" % archive_relative,
+                                    path=archive_relative, status="completed",
+                                    size=len(archive_bytes),
+                                    sha256=hashlib.sha256(archive_bytes).hexdigest(),
+                                    download_url=result["download_url"],
+                                    diff_available=False,
+                                )
+                elif name == "validate_workspace_files":
+                    file_paths = arguments.get("files")
+                    if (not isinstance(file_paths, list)
+                            or not 1 <= len(file_paths) <= 80
+                            or any(not isinstance(item, str) for item in file_paths)):
+                        result = {"ok": False, "error": "Validierung benötigt 1 bis 80 Dateien."}
+                    else:
+                        checks = []
+                        seen_paths = set()
+                        for requested_path in file_paths:
+                            _, source_path, relative = agent_workspace_file(
+                                chat_id, requested_path)
+                            if relative.casefold() in seen_paths:
+                                raise ValueError("Validierung enthält doppelte Dateipfade.")
+                            seen_paths.add(relative.casefold())
+                            if not os.path.isfile(source_path) or os.path.islink(source_path):
+                                checks.append({
+                                    "path": relative, "ok": False,
+                                    "error": "Datei fehlt oder ist ein symbolischer Link.",
+                                })
+                                continue
+                            size = os.path.getsize(source_path)
+                            if size > 2 * 1024 * 1024:
+                                checks.append({
+                                    "path": relative, "ok": False,
+                                    "error": "Datei überschreitet das Validierungslimit von 2 MB.",
+                                })
+                                continue
+                            with open(source_path, "rb") as source:
+                                content = source.read()
+                            extension = os.path.splitext(relative)[1].lower()
+                            check = {"path": relative, "ok": True, "size": size}
+                            try:
+                                if extension in (".json", ".mcmeta"):
+                                    json.loads(content.decode("utf-8"))
+                                    check["validation"] = "valid_json"
+                                elif extension == ".zip":
+                                    with zipfile.ZipFile(io.BytesIO(content), "r") as zipped:
+                                        bad_file = zipped.testzip()
+                                        members = zipped.namelist()
+                                    unsafe = [
+                                        member for member in members
+                                        if member.startswith(("/", "\\"))
+                                        or ".." in member.replace("\\", "/").split("/")
+                                    ]
+                                    if bad_file or unsafe:
+                                        raise ValueError(
+                                            "ZIP-Integrität oder Pfade sind ungültig.")
+                                    check["validation"] = "valid_zip"
+                                    check["members"] = len(members)
+                                else:
+                                    try:
+                                        content.decode("utf-8")
+                                        check["validation"] = "valid_utf8"
+                                    except UnicodeDecodeError:
+                                        check["validation"] = "binary_not_inspected"
+                            except (UnicodeDecodeError, json.JSONDecodeError,
+                                    zipfile.BadZipFile, ValueError) as error:
+                                check["ok"] = False
+                                check["error"] = str(error)[:300]
+                            checks.append(check)
+                        result = {
+                            "ok": all(check["ok"] for check in checks),
+                            "checks": checks,
+                        }
+                        emit_agent_action(
+                            "agent.workspace_validated",
+                            "Workspace-Dateiprüfung %s: %d Dateien."
+                            % ("bestanden" if result["ok"] else "fehlgeschlagen", len(checks)),
+                            status="completed" if result["ok"] else "failed",
+                            checks=checks,
+                        )
                 else:
                     result = {"ok": False, "error": "Tool nicht verfügbar."}
             conn = db()
@@ -4775,11 +5176,125 @@ def run_stream(ctx, write):
                 conn.close()
             return result
 
+        def persist_agent_event(event):
+            event = dict(event)
+            now = time.time()
+            event_type = str(event.get("type") or "")
+            persisted = (
+                event_type == "agent_event"
+                or event_type.startswith("agent_")
+                or event_type == "error"
+            )
+            conn = db()
+            try:
+                with conn:
+                    if event_type == "agent_state":
+                        conn.execute(
+                            "UPDATE agent_runs SET state=?,updated_at=? WHERE id=? AND user_id=?",
+                            (str(event.get("state") or "FAILED"), now,
+                             run_id, ctx["user_id"]),
+                        )
+                    if persisted:
+                        stored_event = event
+                        if event_type == "agent_event":
+                            stored_type = str(event.get("event_type") or "agent.event")
+                        elif event_type == "error":
+                            stored_type = "agent.error"
+                            stored_event = dict(event)
+                            stored_event.update({
+                                "type": "agent_event",
+                                "event_type": stored_type,
+                                "description": str(event.get("message") or "Agent-Fehler"),
+                                "status": "failed",
+                                "error": str(event.get("message") or "")[:500],
+                            })
+                        elif event_type == "agent_state":
+                            state = str(event.get("state") or "unknown").lower()
+                            stored_type = "agent.run_" + state
+                        elif event_type == "agent_plan":
+                            stored_type = "agent.plan_created"
+                        elif event_type == "agent_plan_update":
+                            stored_type = "agent.plan_updated"
+                        elif event_type == "agent_tool":
+                            stored_type = "agent.tool_completed" if event.get("ok") \
+                                else "agent.tool_failed"
+                        elif event_type == "agent_status":
+                            stored_type = "agent.status"
+                        else:
+                            stored_type = "agent." + event_type[6:].replace("_", ".")
+                        sequence = conn.execute(
+                            "SELECT COALESCE(MAX(sequence),0)+1 FROM agent_events WHERE run_id=?",
+                            (run_id,),
+                        ).fetchone()[0]
+                        persisted_fields = {
+                            "event_id": secrets.token_hex(16),
+                            "run_id": run_id,
+                            "sequence": sequence,
+                            "timestamp": now,
+                            "event_type": event.get("event_type") or stored_type,
+                        }
+                        event.update(persisted_fields)
+                        if stored_event is not event:
+                            stored_event.update(persisted_fields)
+                        conn.execute(
+                            "INSERT INTO agent_events(id,run_id,sequence,event_type,event_json,created_at)"
+                            " VALUES(?,?,?,?,?,?)",
+                            (event["event_id"], run_id, sequence, stored_type,
+                             json.dumps(stored_event, ensure_ascii=False), now),
+                        )
+            finally:
+                conn.close()
+            write(event)
+
+        def persist_agent_plan(plan):
+            conn = db()
+            try:
+                with conn:
+                    conn.execute(
+                        "UPDATE agent_runs SET plan=?,updated_at=? WHERE id=? AND user_id=?",
+                        (json.dumps(plan, ensure_ascii=False), time.time(),
+                         run_id, ctx["user_id"]),
+                    )
+            finally:
+                conn.close()
+
+        def persist_agent_result(result):
+            now = time.time()
+            conn = db()
+            try:
+                with conn:
+                    cursor = conn.execute(
+                        "INSERT INTO messages(chat_id,role,content,reasoning,meta,created_at) "
+                        "SELECT ?, 'assistant', ?, '', ?, ? WHERE EXISTS "
+                        "(SELECT 1 FROM chats WHERE id=? AND user_id=?)",
+                        (ctx["chat_id"], result,
+                         json.dumps({"agent_run_id": run_id}, ensure_ascii=False),
+                         now, ctx["chat_id"], ctx["user_id"]),
+                    )
+                    if cursor.rowcount != 1:
+                        raise RuntimeError("Die Antwort konnte nicht dem Chat zugeordnet werden.")
+                    conn.execute(
+                        "UPDATE agent_runs SET result=?,updated_at=? WHERE id=? AND user_id=?",
+                        (result, now, run_id, ctx["user_id"]),
+                    )
+                    return cursor.lastrowid
+            finally:
+                conn.close()
+
+        persist_agent_event({
+            "type": "agent_event",
+            "event_type": "agent.run_started",
+            "description": "Agent-Lauf gestartet.",
+            "status": "running",
+        })
         try:
             final_state = run_agent(
                 NVIDIA_BASE, key, ctx["model"], ctx["history"],
                 str(ctx.get("research_question") or ""), agent_tool_executor,
-                write, max_rounds=6,
+                persist_agent_event, max_rounds=26, on_plan=persist_agent_plan,
+                on_result=persist_agent_result,
+                allow_writes=ctx.get("agent_write_allowed") is True,
+                should_stop=lambda: bool(ctx.get("stop")),
             )
         except Exception as error:
             final_state = "FAILED"
@@ -6098,6 +6613,172 @@ class ChatHandler(BaseHTTPRequestHandler):
             if artifact_get_route and not user:
                 self._send_json(401, {"error": "Nicht angemeldet."})
                 return
+            agent_workspace_content_match = re.fullmatch(
+                r"/api/agent/workspaces/(\d{1,20})/content", path)
+            if agent_workspace_content_match:
+                if not user:
+                    self._send_json(401, {"error": "Nicht angemeldet."})
+                    return
+                chat_id = agent_workspace_content_match.group(1)
+                conn = db()
+                try:
+                    owned = conn.execute(
+                        "SELECT 1 FROM chats WHERE id=? AND user_id=?",
+                        (int(chat_id), user["id"]),
+                    ).fetchone()
+                finally:
+                    conn.close()
+                if not owned:
+                    self._send_json(404, {"error": "Agent-Datei nicht gefunden."})
+                    return
+                try:
+                    _, full_path, relative = agent_workspace_file(
+                        chat_id, (qs.get("path") or [""])[0])
+                    if (not os.path.isfile(full_path) or os.path.islink(full_path)
+                            or os.path.getsize(full_path) > 2 * 1024 * 1024):
+                        raise ValueError("Textdatei nicht verfügbar oder zu groß.")
+                    with open(full_path, "r", encoding="utf-8") as source:
+                        content = source.read()
+                except (OSError, UnicodeDecodeError, ValueError) as error:
+                    self._send_json(404, {"error": str(error)})
+                    return
+                encoded = content.encode("utf-8")
+                self._send_json(200, {
+                    "path": relative,
+                    "content": content,
+                    "size": len(encoded),
+                    "sha256": hashlib.sha256(encoded).hexdigest(),
+                })
+                return
+            agent_change_match = re.fullmatch(
+                r"/api/agent/runs/([a-f0-9]{32})/changes/([A-Za-z0-9_-]+)", path)
+            if agent_change_match:
+                if not user:
+                    self._send_json(401, {"error": "Nicht angemeldet."})
+                    return
+                conn = db()
+                try:
+                    change = file_changes.get_file_change(
+                        conn, agent_change_match.group(2),
+                        agent_change_match.group(1), user["id"])
+                    if change:
+                        before_content = change["before_content"]
+                        after_content = change["after_content"]
+                        diff = file_changes.render_file_diff(
+                            before_content, after_content)
+                        payload = {
+                            "path": change["path"],
+                            "version": change["version"],
+                            "before_content": before_content,
+                            "after_content": after_content,
+                            "before_sha256": change["before_sha256"],
+                            "after_sha256": change["after_sha256"],
+                            "added_lines": change["added_lines"],
+                            "removed_lines": change["removed_lines"],
+                            "diff": diff["lines"],
+                            "diff_truncated": diff["truncated"],
+                        }
+                    else:
+                        payload = None
+                finally:
+                    conn.close()
+                if payload is None:
+                    self._send_json(404, {"error": "Dateiänderung nicht gefunden."})
+                    return
+                self._send_json(200, payload)
+                return
+            agent_events_match = re.fullmatch(
+                r"/api/agent/runs/([a-f0-9]{32})/events", path)
+            if agent_events_match:
+                if not user:
+                    self._send_json(401, {"error": "Nicht angemeldet."})
+                    return
+                try:
+                    after = max(0, int((qs.get("after") or ["0"])[0]))
+                except (TypeError, ValueError):
+                    self._send_json(400, {"error": "Ungültige Event-Sequenz."})
+                    return
+                conn = db()
+                try:
+                    run_row = conn.execute(
+                        "SELECT id,state,result FROM agent_runs WHERE id=? AND user_id=?",
+                        (agent_events_match.group(1), user["id"]),
+                    ).fetchone()
+                    event_rows = (
+                        conn.execute(
+                            "SELECT event_json FROM agent_events WHERE run_id=? AND sequence>? "
+                            "ORDER BY sequence LIMIT 201",
+                            (agent_events_match.group(1), after),
+                        ).fetchall()
+                        if run_row else []
+                    )
+                finally:
+                    conn.close()
+                if not run_row:
+                    self._send_json(404, {"error": "Agent-Lauf nicht gefunden."})
+                    return
+                event_items = []
+                for event_row in event_rows[:200]:
+                    event_items.append(json.loads(event_row["event_json"]))
+                last_sequence = after
+                if event_items:
+                    last_sequence = max(item["sequence"] for item in event_items)
+                self._send_json(200, {
+                    "run_id": run_row["id"],
+                    "state": run_row["state"],
+                    "result": run_row["result"],
+                    "events": event_items,
+                    "last_sequence": last_sequence,
+                    "has_more": len(event_rows) > 200,
+                })
+                return
+            agent_workspace_match = re.fullmatch(
+                r"/api/agent/workspaces/(\d{1,20})/files/(.+)", path)
+            if agent_workspace_match:
+                if not user:
+                    self._send_json(401, {"error": "Nicht angemeldet."})
+                    return
+                chat_id, relative_path = agent_workspace_match.groups()
+                conn = db()
+                try:
+                    owned = conn.execute(
+                        "SELECT 1 FROM chats WHERE id=? AND user_id=?",
+                        (int(chat_id), user["id"]),
+                    ).fetchone()
+                finally:
+                    conn.close()
+                if not owned:
+                    self._send_json(404, {"error": "Agent-Datei nicht gefunden."})
+                    return
+                try:
+                    _, full_path, relative = agent_workspace_file(
+                        chat_id, unquote(relative_path))
+                    if (not os.path.isfile(full_path) or os.path.islink(full_path)
+                            or os.path.getsize(full_path) > 20 * 1024 * 1024):
+                        raise ValueError("Datei nicht verfügbar oder zu groß.")
+                    with open(full_path, "rb") as source:
+                        body = source.read()
+                except (OSError, ValueError) as error:
+                    self._send_json(404, {"error": str(error)})
+                    return
+                filename = re.sub(
+                    r"[^A-Za-z0-9._-]+", "-", os.path.basename(relative)).strip("-")
+                filename = filename or "agent-download"
+                content_type = "application/zip" if filename.lower().endswith(".zip") \
+                    else "application/octet-stream"
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.send_header(
+                    "Content-Disposition", 'attachment; filename="%s"' % filename)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "private, no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except OSError:
+                    pass
+                return
             if path == "/api/artifacts" and user:
                 artifact_type = (qs.get("type") or [""])[0].strip() or None
                 search_query = (qs.get("q") or [""])[0].strip() or None
@@ -6305,6 +6986,19 @@ class ChatHandler(BaseHTTPRequestHandler):
                         "WHERE user_id=? AND surface='index'",
                         (u["id"],),
                     ).fetchall()
+                    agent_run_row = conn.execute(
+                        "SELECT id,state,task,plan,result,created_at,updated_at FROM agent_runs "
+                        "WHERE chat_id=? AND user_id=? ORDER BY created_at DESC LIMIT 1",
+                        (str(cid), u["id"]),
+                    ).fetchone()
+                    agent_event_rows = (
+                        conn.execute(
+                            "SELECT event_json FROM agent_events WHERE run_id=? "
+                            "ORDER BY sequence LIMIT 500",
+                            (agent_run_row["id"],),
+                        ).fetchall()
+                        if agent_run_row else []
+                    )
                 finally:
                     conn.close()
                 feedback = {row["message_id"]: row["rating"] for row in feedback_rows}
@@ -6319,7 +7013,35 @@ class ChatHandler(BaseHTTPRequestHandler):
                         d["meta"] = {}
                     d["feedback"] = feedback.get(d["id"])
                     msgs.append(d)
-                self._send_json(200, {"chat": dict(chat), "messages": msgs})
+                agent_run = dict(agent_run_row) if agent_run_row else None
+                if agent_run:
+                    agent_run["plan"] = json.loads(agent_run["plan"]) if agent_run["plan"] else None
+                    agent_run["events"] = []
+                    for event_row in agent_event_rows:
+                        try:
+                            agent_run["events"].append(json.loads(event_row["event_json"]))
+                        except (TypeError, ValueError):
+                            continue
+                    logs_conn = db()
+                    try:
+                        tool_rows = logs_conn.execute(
+                            "SELECT tool_name,result,created_at FROM agent_tool_logs "
+                            "WHERE run_id=? ORDER BY id",
+                            (agent_run["id"],),
+                        ).fetchall()
+                    finally:
+                        logs_conn.close()
+                    agent_run["tools"] = []
+                    for tool_row in tool_rows:
+                        tool_result = json.loads(tool_row["result"])
+                        agent_run["tools"].append({
+                            "tool": tool_row["tool_name"],
+                            "ok": bool(tool_result.get("ok", False)),
+                            "error": str(tool_result.get("error") or "")[:300],
+                            "created_at": tool_row["created_at"],
+                        })
+                self._send_json(200, {"chat": dict(chat), "messages": msgs,
+                                      "agent_run": agent_run})
                 return
             if path == "/api/stream":
                 self._handle_stream(qs)
@@ -6362,9 +7084,18 @@ class ChatHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.close_connection = True
 
+        connection_open = [True]
+
         def write(obj):
-            self.wfile.write(("data: " + json.dumps(obj, ensure_ascii=False) + "\n\n").encode("utf-8"))
-            self.wfile.flush()
+            if not connection_open[0]:
+                return
+            try:
+                self.wfile.write(
+                    ("data: " + json.dumps(obj, ensure_ascii=False) + "\n\n").encode("utf-8"))
+                self.wfile.flush()
+            except OSError:
+                connection_open[0] = False
+                self.close_connection = True
 
         try:
             run_stream(ctx, write)
@@ -6625,6 +7356,10 @@ class ChatHandler(BaseHTTPRequestHandler):
                     self._send_json(400, {"error": str(e)})
                     return
                 agent_mode = bool(data.get("agent_mode", False))
+                if "agent_write_allowed" in data and not isinstance(data["agent_write_allowed"], bool):
+                    self._send_json(400, {"error": "Die Agent-Schreibberechtigung ist ungültig."})
+                    return
+                agent_write_allowed = agent_mode and data.get("agent_write_allowed") is True
                 web_search_mode = bool(data.get("web_search", False))
                 deep_research_mode = bool(data.get("deep_research", False))
                 travel_mode = bool(data.get("travel_mode", False))
@@ -6634,10 +7369,16 @@ class ChatHandler(BaseHTTPRequestHandler):
                 with MODEL_LOCK:
                     snap = dict(MODEL_STATE)
                 if images:
-                    if not any(item.get("id") == VISION_MODEL_ID for item in snap.get("models", [])):
-                        self._send_json(400, {"error": "Das Bildmodell ist nicht verfügbar. Bitte NVIDIA-Modelle aktualisieren."})
+                    if not any(item.get("id") == model for item in snap.get("models", [])):
+                        self._send_json(400, {"error": "Das ausgewählte Modell ist nicht verfügbar."})
                         return
-                    model = VISION_MODEL_ID
+                    if model != VISION_MODEL_ID:
+                        self._send_json(
+                            400,
+                            {"error": "Das ausgewählte Modell unterstützt hier keine verifizierte Bildeingabe. "
+                                      "Wähle Nemotron 3.5 Super VL und sende die Anfrage erneut."},
+                        )
+                        return
                 if not model:
                     model = snap.get("default") or ""
                 if not model:
@@ -6750,6 +7491,7 @@ class ChatHandler(BaseHTTPRequestHandler):
                                     "deep_research": deep_research_mode,
                                     "travel_mode": travel_mode,
                                     "agent_mode": agent_mode,
+                                    "agent_write_allowed": agent_write_allowed,
                                     "stop": False, "resp": None, "started": False,
                                     "created": time.time()}
                 self._send_json(200, {"stream_id": sid, "chat_id": cid, "title": title, "model": model})
@@ -6812,6 +7554,27 @@ class ChatHandler(BaseHTTPRequestHandler):
                     self._send_json(404, {"error": "Chat nicht gefunden."})
                     return
                 conn.execute("DELETE FROM messages WHERE chat_id=?", (cid,))
+                run_rows = conn.execute(
+                    "SELECT id FROM agent_runs WHERE chat_id=? AND user_id=?",
+                    (str(cid), u["id"]),
+                ).fetchall()
+                for run_row in run_rows:
+                    conn.execute(
+                        "DELETE FROM agent_tool_logs WHERE run_id=?",
+                        (run_row["id"],),
+                    )
+                    conn.execute(
+                        "DELETE FROM agent_events WHERE run_id=?",
+                        (run_row["id"],),
+                    )
+                    conn.execute(
+                        "DELETE FROM agent_file_changes WHERE run_id=?",
+                        (run_row["id"],),
+                    )
+                conn.execute(
+                    "DELETE FROM agent_runs WHERE chat_id=? AND user_id=?",
+                    (str(cid), u["id"]),
+                )
                 conn.execute("DELETE FROM chats WHERE id=?", (cid,))
                 conn.commit()
             finally:
@@ -7790,10 +8553,16 @@ class LernHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "Kein Modell verfügbar."})
             return
         if images:
-            if not any(item.get("id") == VISION_MODEL_ID for item in snap.get("models", [])):
-                self._send_json(400, {"error": "Das Bildmodell ist nicht verfügbar. Bitte NVIDIA-Modelle aktualisieren."})
+            if not any(item.get("id") == model for item in snap.get("models", [])):
+                self._send_json(400, {"error": "Das ausgewählte Modell ist nicht verfügbar."})
                 return
-            model = VISION_MODEL_ID
+            if model != VISION_MODEL_ID:
+                self._send_json(
+                    400,
+                    {"error": "Das ausgewählte Modell unterstützt hier keine verifizierte Bildeingabe. "
+                              "Wähle Nemotron 3.5 Super VL und sende die Anfrage erneut."},
+                )
+                return
         key = get_key()
         user_content = question
         if attachment_text:
