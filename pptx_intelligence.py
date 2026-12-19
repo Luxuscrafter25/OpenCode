@@ -6,7 +6,8 @@ import re
 
 _THEME_RULES = (
     ("natur-wald", (
-        "climate", "klima", "sustainability", "sustainable", "nachhaltigkeit",
+        "climate", "climate change", "climate-change", "klima", "klimawandel",
+        "klimaschutz", "sustainability", "sustainable", "nachhaltigkeit",
         "renewable", "erneuerbare", "ecosystem", "emissions", "biodiversity",
         "biodiversität", "nature", "natur", "environment", "umwelt",
     )),

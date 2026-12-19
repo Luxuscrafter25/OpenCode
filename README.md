@@ -13,7 +13,7 @@ OpenChat is a self-hostable AI web application built around NVIDIA AI models. It
 - Streaming responses.
 - Model selection.
 - Web research integration.
-- File uploads and conversation exports.
+- File uploads and conversation exports, including editable PowerPoint decks.
 - Account-level preferences for the assistant's response style across Chat, Learning, and Code.
 
 ### Learning Workspace
@@ -21,7 +21,7 @@ OpenChat is a self-hostable AI web application built around NVIDIA AI models. It
 - Document uploads.
 - Learning-focused tools and skills.
 - Dictation support.
-- Export options.
+- Export options with content-aware PowerPoint themes and slide layouts.
 
 ### Code Assistant
 - Dedicated coding interface.
@@ -44,7 +44,8 @@ OpenChat is a self-hostable AI web application built around NVIDIA AI models. It
 | `public/index.html`, `public/lern.html`, `public/code.html` | Chat, Learning, and Code page markup |
 | `public/css/` | Shared design system and page-specific stylesheets |
 | `public/js/` | Shared navigation, chat renderer, and page application scripts |
-| `pptx_design.py` | PowerPoint export helpers |
+| `pptx_design.py` | PowerPoint rendering, themes, layouts, and editable charts |
+| `pptx_intelligence.py` | Content-aware PowerPoint theme and layout selection |
 | `requirements.txt` | Python dependencies |
 | `ARCHITEKTUR.md` | Architecture documentation |
 | `test_unified_app.py`, `test_chat_renderer.py` | Unified routing and renderer regression tests |

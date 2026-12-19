@@ -566,7 +566,7 @@ def _meta(line):
     match = re.match(r"^\*\*\s*([^*:]{2,40}?)\s*:?\s*\*\*\s*:?\s*(.*)$", line)
     if not match:
         match = re.match(
-            r"^(Theme|Stil|Style|Layout|Design|Bild|Kennzahl|Kennzahlen|Diagramm|Notiz|Notizen|"
+            r"^(Theme|Stil|Style|Animation|Animationen|Layout|Design|Bild|Kennzahl|Kennzahlen|Diagramm|Notiz|Notizen|"
             r"Sprechernotiz|Übergang|Uebergang)\s*:\s*(.*)$", line, re.IGNORECASE)
     if not match:
         return None
@@ -575,6 +575,8 @@ def _meta(line):
         return "theme", value
     if label in ("stil", "style"):
         return "style", value
+    if label.startswith("animation"):
+        return "animation", value
     if "übergang" in label or "uebergang" in label:
         return "transition", value
     if label.startswith("layout"):
@@ -622,7 +624,7 @@ def _parse_number(value):
 
 
 def parse_deck(content, title):
-    deck = {"theme": None, "style": None, "transition": None, "palette_lines": []}
+    deck = {"theme": None, "style": None, "animation": None, "transition": None, "palette_lines": []}
     slides = []
     current = None
     lines = str(content or "").splitlines()
@@ -645,6 +647,9 @@ def parse_deck(content, title):
             key, value = meta
             if key == "theme":
                 deck["theme"] = deck["theme"] or value
+                continue
+            if key == "animation":
+                deck["animation"] = deck["animation"] or value
                 continue
             if key == "style":
                 deck["style"] = deck["style"] or value
@@ -1294,8 +1299,21 @@ class Renderer(object):
             return
         node = etree.Element(qn("p:transition"))
         node.set("spd", "med")
-        if self.transition == "push":
+        kind = self.transition
+        if kind == "push":
             etree.SubElement(node, qn("p:push")).set("dir", "l")
+        elif kind == "wipe":
+            etree.SubElement(node, qn("p:wipe")).set("dir", "l")
+        elif kind == "cover":
+            etree.SubElement(node, qn("p:cover")).set("dir", "l")
+        elif kind == "split":
+            child = etree.SubElement(node, qn("p:split"))
+            child.set("orient", "vert")
+            child.set("dir", "out")
+        elif kind == "dissolve":
+            etree.SubElement(node, qn("p:dissolve"))
+        elif kind == "zoom":
+            etree.SubElement(node, qn("p:zoom")).set("dir", "in")
         else:
             etree.SubElement(node, qn("p:fade"))
         anchor = slide._element.find(qn("p:clrMapOvr"))
@@ -2451,6 +2469,173 @@ def _repair_and_audit_presentation(presentation, report):
         "layout": "passed" if not overflow_count and not collision_count else "review",
     }
 
+# ---------------------------------------------------------------------------
+# Animationen: automatisch ablaufende Einblendungen (ohne Klick)
+# ---------------------------------------------------------------------------
+_TRANSITIONS = ("fade", "push", "wipe", "cover", "split", "dissolve", "zoom")
+# Effekt -> (presetID, presetSubtype, Dauer ms)
+_EFFECTS = {
+    "fade": (10, 0, 600), "wipe": (22, 8, 600), "wipeup": (22, 1, 600), "dissolve": (9, 0, 700),
+    "fly_l": (2, 8, 700), "fly_r": (2, 2, 700), "fly_t": (2, 1, 700), "fly_b": (2, 4, 700),
+    "float_up": (42, 0, 700), "float_down": (47, 0, 700), "zoom": (53, 16, 600), "spin": (31, 16, 800),
+}
+# Animationsfamilien: Rolle -> Effekte (werden reihum verwendet)
+_FAMILIES = {
+    "dynamisch": {"title": ["fly_l"], "card": ["float_up"], "text": ["fly_r", "fly_l"],
+                  "media": ["zoom"], "small": ["fade"]},
+    "sanft": {"title": ["float_down"], "card": ["float_up"], "text": ["float_up", "fade"],
+              "media": ["fade"], "small": ["fade"]},
+    "wirbel": {"title": ["wipe"], "card": ["spin", "zoom"], "text": ["fly_b", "fly_t"],
+               "media": ["spin"], "small": ["zoom"]},
+    "kino": {"title": ["wipe"], "card": ["fly_b"], "text": ["wipeup", "fade"],
+             "media": ["wipe"], "small": ["fade"]},
+    "pop": {"title": ["zoom"], "card": ["zoom"], "text": ["zoom", "fade"],
+            "media": ["zoom"], "small": ["zoom"]},
+}
+for _name in ("fade", "wipe", "wipeup", "dissolve"):
+    _FAMILIES[_name] = {r: [_name] for r in ("title", "card", "text", "media", "small")}
+_AUTO_FAMILIES = ("dynamisch", "sanft", "wirbel", "kino", "pop")
+
+
+def _animation_name(text):
+    value = re.sub(r"[^a-zäöüß]", "", str(text or "").lower())
+    if not value:
+        return None
+    if value.startswith(("kein", "aus", "ohne", "none")):
+        return "off"
+    for prefix, name in (("dynam", "dynamisch"), ("sanft", "sanft"), ("wirbel", "wirbel"),
+                         ("kino", "kino"), ("pop", "pop"), ("fliegen", "dynamisch"),
+                         ("wisch", "wipe"), ("wipe", "wipe"), ("auflös", "dissolve"),
+                         ("dissolve", "dissolve"), ("einblend", "fade"), ("fade", "fade"),
+                         ("überblend", "fade"), ("hoch", "wipeup"), ("up", "wipeup")):
+        if value.startswith(prefix):
+            return name
+    return None
+
+
+def _anim_num(spid, attr, start, end, dur, nid):
+    def val(v):
+        return '<p:strVal val="%s"/>' % v if isinstance(v, str) else '<p:fltVal val="%s"/>' % v
+    return ('<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="%d" dur="%d" '
+            'fill="hold"/><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl><p:attrNameLst><p:attrName>%s'
+            '</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val>%s</p:val></p:tav>'
+            '<p:tav tm="100000"><p:val>%s</p:val></p:tav></p:tavLst></p:anim>'
+            % (nid(), dur, spid, attr, val(start), val(end)))
+
+
+def _effect_xml(effect, spid, delay, nid):
+    preset, subtype, dur = _EFFECTS[effect]
+    fade = ('<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="%d" dur="%d"/><p:tgtEl>'
+            '<p:spTgt spid="%d"/></p:tgtEl></p:cBhvr></p:animEffect>')
+    inner = ""
+    if effect in ("fade", "dissolve", "wipe", "wipeup"):
+        flt = {"fade": "fade", "dissolve": "dissolve", "wipe": "wipe(left)", "wipeup": "wipe(up)"}[effect]
+        inner = ('<p:animEffect transition="in" filter="%s"><p:cBhvr><p:cTn id="%d" dur="%d"/><p:tgtEl>'
+                 '<p:spTgt spid="%d"/></p:tgtEl></p:cBhvr></p:animEffect>' % (flt, nid(), dur, spid))
+    elif effect.startswith("fly_"):
+        side = effect[-1]
+        attr, start = {"l": ("ppt_x", "0-#ppt_w/2"), "r": ("ppt_x", "1+#ppt_w/2"),
+                       "t": ("ppt_y", "0-#ppt_h/2"), "b": ("ppt_y", "1+#ppt_h/2")}[side]
+        inner = _anim_num(spid, attr, start, "#%s" % attr, dur, nid)
+    elif effect in ("float_up", "float_down"):
+        sign = "+" if effect == "float_up" else "-"
+        inner = (_anim_num(spid, "ppt_y", "#ppt_y%s0.12" % sign, "#ppt_y", dur, nid)
+                 + fade % (nid(), dur, spid))
+    elif effect == "zoom":
+        inner = (_anim_num(spid, "ppt_w", 0, "#ppt_w", dur, nid)
+                 + _anim_num(spid, "ppt_h", 0, "#ppt_h", dur, nid) + fade % (nid(), dur, spid))
+    elif effect == "spin":
+        inner = (_anim_num(spid, "ppt_w", 0, "#ppt_w", dur, nid)
+                 + _anim_num(spid, "ppt_h", 0, "#ppt_h", dur, nid)
+                 + _anim_num(spid, "style.rotation", 90, 0, dur, nid) + fade % (nid(), dur, spid))
+    return ('<p:par><p:cTn id="%d" presetID="%d" presetClass="entr" presetSubtype="%d" fill="hold" '
+            'nodeType="withEffect"><p:stCondLst><p:cond delay="%d"/></p:stCondLst><p:childTnLst>'
+            '<p:set><p:cBhvr><p:cTn id="%d" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/>'
+            '</p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl><p:attrNameLst>'
+            '<p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to>'
+            '<p:strVal val="visible"/></p:to></p:set>%s</p:childTnLst></p:cTn></p:par>'
+            % (nid(), preset, subtype, delay, nid(), spid, inner))
+
+
+def animate_slide(slide, name):
+    """Bewegt Titel und Inhalte nacheinander automatisch ins Bild (kein Klick nötig)."""
+    family = _FAMILIES.get(name)
+    if not family:
+        return 0
+    tree = slide.shapes._spTree
+    title = slide.shapes.title
+    started = title is None
+    targets = []
+    for element in list(tree):
+        tag = etree.QName(element).localname
+        if tag not in ("sp", "pic", "graphicFrame", "cxnSp"):
+            continue
+        shape = next((x for x in slide.shapes if x._element is element), None)
+        if shape is None:
+            continue
+        if not started:
+            if element is title._element:
+                started = True
+            else:
+                continue
+        try:
+            w, h, top = shape.width / 914400.0, shape.height / 914400.0, shape.top / 914400.0
+        except (TypeError, ValueError):
+            continue
+        has_text = bool(getattr(shape, "has_text_frame", False) and shape.text_frame.text.strip())
+        if top > 6.9 or (not has_text and tag == "sp" and (w < 0.2 or h < 0.2)):
+            continue
+        if title is not None and element is title._element:
+            role = "title"
+        elif tag in ("pic", "graphicFrame"):
+            role = "media"
+        elif has_text:
+            role = "text"
+        elif w >= 0.9 and h >= 0.9:
+            role = "card"
+        else:
+            role = "small"
+        targets.append((shape.shape_id, role))
+    if not targets:
+        return 0
+    step = min(200, int(1600 / max(1, len(targets))))
+    counter = [2]
+
+    def nid():
+        counter[0] += 1
+        return counter[0]
+
+    seen = {}
+    effects = []
+    for position, (spid, role) in enumerate(targets):
+        options = family[role]
+        index = seen.get(role, 0)
+        seen[role] = index + 1
+        effects.append(_effect_xml(options[index % len(options)], spid, position * step, nid))
+    outer, middle = nid(), nid()
+    xml = (
+        '<p:timing xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:tnLst>'
+        '<p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>'
+        '<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq">'
+        '<p:childTnLst><p:par><p:cTn id="%d" fill="hold"><p:stCondLst><p:cond delay="indefinite"/>'
+        '<p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond></p:stCondLst><p:childTnLst>'
+        '<p:par><p:cTn id="%d" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst>'
+        '<p:childTnLst>%s</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>'
+        '</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/>'
+        '</p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl>'
+        '<p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par>'
+        '</p:tnLst></p:timing>'
+    ) % (outer, middle, "".join(effects))
+    node = etree.fromstring(xml)
+    root = slide._element
+    anchor = root.find(qn("p:transition"))
+    if anchor is None:
+        anchor = root.find(qn("p:clrMapOvr"))
+    if anchor is None:
+        anchor = root.find(qn("p:cSld"))
+    anchor.addnext(node)
+    return len(targets)
+
 
 def improve_existing_presentation(presentation_bytes, title=None):
     """Restyle a supplied deck in place while preserving its editable objects."""
@@ -2587,10 +2772,18 @@ def build_presentation(title, content, web_images=None, sources=None, helpers=No
     renderer = Renderer(prs, layouts, theme, {"assets": assets, "sources": sources_by_id,
                                               "download": download}, title, report, style)
     transition = re.sub(r"[^a-zäöüß]", "", str(deck["transition"] or "").lower())
+    style_index = list(_STYLE_DEFS).index(style_key)
+    renderer.transition = _TRANSITIONS[style_index % len(_TRANSITIONS)]
     if transition.startswith(("kein", "aus", "ohne", "none")):
         renderer.transition = None
-    elif transition.startswith(("schieb", "push")):
-        renderer.transition = "push"
+    else:
+        for prefix, name in (("schieb", "push"), ("push", "push"), ("wisch", "wipe"), ("wipe", "wipe"),
+                             ("abdeck", "cover"), ("cover", "cover"), ("teil", "split"),
+                             ("split", "split"), ("auflös", "dissolve"), ("dissolve", "dissolve"),
+                             ("zoom", "zoom"), ("überblend", "fade"), ("fade", "fade")):
+            if transition.startswith(prefix):
+                renderer.transition = name
+                break
     renderer.total = len(plan) + (len(valid_sources) + 7) // 8
 
     for item in plan:
@@ -2616,6 +2809,13 @@ def build_presentation(title, content, web_images=None, sources=None, helpers=No
         "Qualitätsprüfung: %d sichere Korrekturen, %d mögliche Textüberläufe, "
         "%d Textfeldüberlappungen." % (
             metrics["repairs"], metrics["overflows"], metrics["collisions"]))
+    animation = _animation_name(deck.get("animation"))
+    if animation is None:
+        animation = _AUTO_FAMILIES[style_index % len(_AUTO_FAMILIES)]
+    if animation != "off":
+        for slide in prs.slides:
+            animate_slide(slide, animation)
+        report.append("Animation: %s, Übergang: %s." % (animation, renderer.transition or "keiner"))
     stream = io.BytesIO()
     prs.save(stream)
     return stream.getvalue(), report
