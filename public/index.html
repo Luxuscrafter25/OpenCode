@@ -45,6 +45,9 @@
     </div>
     <button id="newChatBtn" type="button" title="Neuer Chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span class="sidebar-action-label">Neuer Chat</span></button>
     <div class="sidebar-section-heading">Werkzeuge</div>
+    <button id="agentLibraryBtn" type="button" class="artifact-nav" title="Agent Library" aria-label="Agent Library">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h6M7 16h4"/></svg><span class="sidebar-action-label">Agent Library</span>
+    </button>
     <button id="artifactBtn" type="button" class="artifact-nav" title="Meine Artefakte">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="m4.5 7.8 7.5 4.4 7.5-4.4M12 12.2V21"/></svg><span class="sidebar-action-label">Meine Artefakte</span>
     </button>
@@ -97,6 +100,59 @@
         <h2 id="greeting" class="serif"></h2>
       </div>
       <div id="messages"></div>
+      <section id="agentLibraryView" class="agent-library" hidden aria-label="Agent Library">
+        <div class="agent-library-header">
+          <div>
+            <p class="agent-library-eyebrow">OPENCHAT · PROJEKTE</p>
+            <h1>Agent Library</h1>
+            <p class="agent-library-intro">Agent-Projekte, Artefakte und ihre gespeicherten Website-Versionen.</p>
+          </div>
+          <button id="agentLibraryReturn" class="agent-library-return" type="button">Zurück zum Chat</button>
+        </div>
+        <p class="agent-library-network-note">„Public“ ist nur für Geräte erreichbar, die diesen OpenChat-Host erreichen. Es werden keine Router- oder Firewallfreigaben geändert.</p>
+        <div class="agent-library-controls">
+          <label class="agent-library-search">
+            <span class="visually-hidden">Agent-Projekte durchsuchen</span>
+            <input id="agentLibrarySearch" type="search" placeholder="Name, Beschreibung oder UUID …" autocomplete="off">
+          </label>
+          <label><span>Typ</span><select id="agentLibraryType">
+            <option value="">Alle Typen</option>
+            <option value="website">Webseiten</option>
+            <option value="code_project">Code-Projekte</option>
+            <option value="data_analysis">Datenanalyse</option>
+            <option value="document">Dokumente</option>
+            <option value="presentation">Präsentationen</option>
+            <option value="spreadsheet">Tabellen</option>
+            <option value="diagram">Diagramme</option>
+            <option value="other">Andere Artefakte</option>
+          </select></label>
+          <label><span>Status</span><select id="agentLibraryStatus">
+            <option value="">Alle Status</option>
+            <option value="draft">Entwurf</option>
+            <option value="in_progress">In Arbeit</option>
+            <option value="ready">Bereit</option>
+            <option value="stopped">Gestoppt</option>
+            <option value="error">Fehler</option>
+            <option value="publication_pending">Veröffentlichung ausstehend</option>
+          </select></label>
+          <label><span>Sichtbarkeit</span><select id="agentLibraryVisibility">
+            <option value="">Alle</option>
+            <option value="private">Privat</option>
+            <option value="public">Public</option>
+          </select></label>
+          <label><span>Sortieren</span><select id="agentLibrarySort">
+            <option value="updated_at">Letzte Aktualisierung</option>
+            <option value="created_at">Erstellungsdatum</option>
+          </select></label>
+        </div>
+        <div class="agent-library-subbar">
+          <span id="agentLibraryCount" aria-live="polite"></span>
+          <button id="agentLibraryArchived" type="button" aria-pressed="false">Archiv anzeigen</button>
+        </div>
+        <div id="agentLibraryError" class="agent-library-error" role="status" hidden></div>
+        <div id="agentLibraryGrid" class="agent-library-grid"></div>
+        <button id="agentLibraryMore" class="agent-library-more" type="button" hidden>Weitere Projekte laden</button>
+      </section>
     </div></div>
     <div id="composerWrap">
       <div id="composer" class="composer">
@@ -139,7 +195,7 @@
               </button>
               <label id="agentWriteConsentRow" class="agent-write-consent" hidden>
                 <input id="agentWriteConsent" type="checkbox">
-                <span>Artefakte in diesem Lauf erstellen oder versionieren</span>
+                <span>Artefakte erstellen/versionieren sowie bestehende Dateien ändern oder löschen</span>
               </label>
               <div class="plus-menu-divider" role="separator"></div>
               <div class="plus-menu-heading">Erstellen</div>
@@ -212,6 +268,7 @@
 </div>
 
 <script src="/js/chat-renderer.js"></script>
+<script src="/js/agent-library.js"></script>
 <script src="/js/chat-app.js"></script>
 <script src="/js/openchat-ui.js"></script>
 <script>window.OpenChatUI.start("chat");</script>

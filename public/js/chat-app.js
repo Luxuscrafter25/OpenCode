@@ -68,6 +68,15 @@
   var es = null, streamCtx = null, modelsPolls = 0, authMode = "login";
   var attachments = [], maxAttachmentBytes = 16 * 1024 * 1024;
   var creationMode = null;
+  function setAgentLibraryView(open) {
+    var view = $("agentLibraryView");
+    if (!view) { return; }
+    view.hidden = !open;
+    $("messages").style.display = open ? "none" : "";
+    $("emptyState").style.display = open || currentChat ? "none" : "";
+    $("composerWrap").hidden = !!open;
+    $("agentLibraryBtn").setAttribute("aria-current", open ? "page" : "false");
+  }
   var toolMode = null;
   var toolModeLabels = {
     web_search: "Websuche",
@@ -786,6 +795,7 @@
     closePlusMenu(false);
     xhr("GET", "/api/chats/" + id, null, function (err, data) {
       if (err) { showErr(err); return; }
+      setAgentLibraryView(false);
       currentChat = id;
       setChatSkillSelection(data.chat && data.chat.skill_ids);
       clearAttachments();
@@ -822,6 +832,7 @@
   }
   function newChatView() {
     if (streaming) { stopStream(); }
+    setAgentLibraryView(false);
     currentChat = null;
     setCreationMode(null);
     setToolMode(null);
@@ -1616,6 +1627,13 @@
     var description = el("p", "agent-plan-description", plan.description || "");
     if (!plan.description) { description.hidden = true; }
     titleGroup.appendChild(description);
+    if (plan.recovery && plan.recovery.mode === "deterministic_fallback") {
+      titleGroup.appendChild(el(
+        "p",
+        "agent-plan-recovery",
+        "Lokal repariert: " + (plan.recovery.reason || "Der Plan wurde sicher neu erstellt.")
+      ));
+    }
     header.appendChild(titleGroup);
     var status = el("span", "agent-plan-state", agentStateLabel(state));
     header.appendChild(status);
@@ -2618,6 +2636,13 @@
     loadModels(false);
     loadProfile();
     loadSkills();
+    if (window.OpenChatAgentLibrary) {
+      window.OpenChatAgentLibrary.init({
+        request: xhr,
+        setVisible: setAgentLibraryView,
+        openChat: function (id) { openChat(Number(id)); }
+      });
+    }
     var initialChat = new URLSearchParams(window.location.search).get("chat");
     if (initialChat && /^\d+$/.test(initialChat)) { openChat(Number(initialChat)); }
   }
@@ -2646,6 +2671,14 @@
       });
     };
     $("newChatBtn").onclick = newChatView;
+    $("agentLibraryBtn").onclick = function () {
+      if (window.OpenChatAgentLibrary) {
+        window.OpenChatAgentLibrary.open();
+      } else {
+        showErr("Die Agent Library konnte nicht geladen werden. Bitte lade die Seite nach dem Server-Neustart erneut.");
+      }
+    };
+    $("agentLibraryReturn").onclick = function () { setAgentLibraryView(false); };
     $("sidebarCollapseBtn").onclick = toggleSidebarCollapsed;
     $("chatSearch").addEventListener("input", renderChatList);
     $("userName").onclick = editProfile;

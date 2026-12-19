@@ -3,14 +3,17 @@ import http.client
 import io
 import json
 import os
+import shutil
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 from contextlib import redirect_stdout
 from unittest import mock
 
+from openchat_agent import runtime as agent_runtime
 import server
 
 
@@ -159,6 +162,489 @@ class UnifiedAppRoutingTests(unittest.TestCase):
         self.assertIn('status="200"', output)
         self.assertIn("duration_ms=", output)
         self.assertNotIn("private-query-value", output)
+
+    def test_http_request_logs_cover_each_unified_page(self):
+        terminal = io.StringIO()
+        with redirect_stdout(terminal):
+            responses = [self.request("GET", path)[0] for path in ("/", "/lernen", "/code")]
+
+        self.assertEqual(responses, [200, 200, 200])
+        output = terminal.getvalue()
+        for path in ("/", "/lernen", "/code"):
+            with self.subTest(path=path):
+                self.assertIn('path="%s"' % path, output)
+                self.assertIn('status="200"', output)
+
+    def test_agent_runtime_logs_actions_without_diagnostic_payloads(self):
+        terminal = io.StringIO()
+        with redirect_stdout(terminal):
+            server._console_agent_event(
+                "run-1234567890",
+                42,
+                {
+                    "type": "agent_event",
+                    "event_type": "agent.file_created",
+                    "status": "completed",
+                    "path": "src/ü.html",
+                    "size": 37,
+                    "diagnostics": "private generated contents",
+                },
+            )
+
+        output = terminal.getvalue()
+        self.assertIn("[AGENT] agent.file_created", output)
+        self.assertIn('run="run-1234"', output)
+        self.assertIn('path="src/\\u00fc.html"', output)
+        self.assertIn('size="37"', output)
+        self.assertNotIn("private generated contents", output)
+
+    def test_sse_stream_logs_start_and_completion(self):
+        terminal = io.StringIO()
+
+        class FakeHandler:
+            def __init__(self):
+                self.wfile = io.BytesIO()
+                self.close_connection = False
+                self.responses = []
+
+            def _user(self):
+                return {"id": 7}
+
+            def send_response(self, status):
+                self.responses.append(status)
+
+            def send_header(self, name, value):
+                pass
+
+            def end_headers(self):
+                pass
+
+        context = {
+            "user_id": 7,
+            "chat_id": 12,
+            "agent_mode": True,
+            "started": False,
+        }
+        handler = FakeHandler()
+        with (
+            mock.patch.dict(server.STREAMS, {"test-stream": context}),
+            mock.patch.object(
+                server,
+                "run_stream",
+                side_effect=lambda ctx, write: write({"type": "done", "stopped": False}),
+            ),
+            redirect_stdout(terminal),
+        ):
+            server.ChatHandler._handle_stream(handler, {"id": ["test-stream"]})
+
+        output = terminal.getvalue()
+        self.assertIn('[STREAM] started stream="test-str" chat="12"', output)
+        self.assertIn('[STREAM] finished stream="test-str" result="completed"', output)
+        self.assertIn("duration_ms=", output)
+        self.assertEqual(handler.responses, [200])
+
+    def test_agent_workspace_file_is_written_reread_and_persisted_by_chat(self):
+        content = (
+            "<!doctype html>\n<html><head><title>Data Analyse</title></head>"
+            "<body><main>Analyse</main></body></html>\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                mock.patch.object(server, "DB_PATH", os.path.join(directory, "chat.db")),
+                mock.patch.object(server, "BASE_DIR", directory),
+                mock.patch.object(server, "ARTIFACT_DIR", os.path.join(directory, "artifacts")),
+                mock.patch.object(
+                    server, "load_config", return_value={"CODE_DIR": "code_workspace"}),
+            ):
+                server.init_db()
+                events = []
+                result = server.agent_workspace_write(
+                    "501", "run-501", "frontend/index.html", content, False,
+                    lambda event_type, description, **details: events.append({
+                        "event_type": event_type,
+                        "description": description,
+                        **details,
+                    }),
+                )
+                failed_write = server.agent_workspace_write(
+                    "501", "run-501", "frontend/index.html", "must not overwrite", False,
+                    lambda event_type, description, **details: events.append({
+                        "event_type": event_type,
+                        "description": description,
+                        **details,
+                    }),
+                )
+                with self.assertRaisesRegex(ValueError, "Ungültiger oder unsicherer"):
+                    server.agent_workspace_file("501", "../502/frontend/index.html")
+                _, isolated_chat_path, _ = server.agent_workspace_file(
+                    "502", "frontend/index.html")
+                _, full_path, _ = server.agent_workspace_file(
+                    "501", "frontend/index.html")
+                with open(full_path, "r", encoding="utf-8") as saved:
+                    saved_content = saved.read()
+                connection = server.db()
+                try:
+                    snapshot = connection.execute(
+                        "SELECT path,after_content,after_sha256 FROM agent_file_changes "
+                        "WHERE run_id=?",
+                        ("run-501",),
+                    ).fetchone()
+                finally:
+                    connection.close()
+
+        self.assertTrue(result["ok"])
+        self.assertFalse(failed_write["ok"])
+        self.assertEqual(saved_content, content)
+        self.assertEqual(snapshot["path"], "frontend/index.html")
+        self.assertEqual(snapshot["after_content"], content)
+        self.assertEqual(snapshot["after_sha256"], result["sha256"])
+        self.assertIn("agent.file_created", [event["event_type"] for event in events])
+        self.assertFalse(os.path.exists(isolated_chat_path))
+
+    def test_agent_workspace_file_delete_is_recorded_as_a_real_diff(self):
+        content = "line one\nline two\n"
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                mock.patch.object(server, "DB_PATH", os.path.join(directory, "chat.db")),
+                mock.patch.object(server, "BASE_DIR", directory),
+                mock.patch.object(
+                    server, "load_config", return_value={"CODE_DIR": "code_workspace"}),
+            ):
+                server.init_db()
+                events = []
+                server.agent_workspace_write(
+                    "502", "run-502", "frontend/index.html", content, False,
+                    lambda event_type, description, **details: events.append({
+                        "event_type": event_type,
+                        "description": description,
+                        **details,
+                    }),
+                )
+                result = server.agent_workspace_delete(
+                    "502", "run-502", "frontend/index.html",
+                    lambda event_type, description, **details: events.append({
+                        "event_type": event_type,
+                        "description": description,
+                        **details,
+                    }),
+                )
+                _, full_path, _ = server.agent_workspace_file(
+                    "502", "frontend/index.html")
+                connection = server.db()
+                try:
+                    snapshot = connection.execute(
+                        "SELECT before_content,after_content,removed_lines "
+                        "FROM agent_file_changes WHERE run_id=? "
+                        "ORDER BY created_at DESC LIMIT 1",
+                        ("run-502",),
+                    ).fetchone()
+                finally:
+                    connection.close()
+
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["deleted"])
+        self.assertFalse(os.path.exists(full_path))
+        self.assertEqual(snapshot["before_content"], content)
+        self.assertEqual(snapshot["after_content"], "")
+        self.assertEqual(snapshot["removed_lines"], 2)
+        self.assertEqual(events[-1]["event_type"], "agent.file_deleted")
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for JavaScript syntax checks")
+    def test_agent_workspace_validation_checks_html_css_references_and_js_syntax(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                mock.patch.object(server, "BASE_DIR", directory),
+                mock.patch.object(
+                    server, "load_config", return_value={"CODE_DIR": "code_workspace"}),
+            ):
+                workspace = server.agent_workspace_for_chat("503")
+                os.makedirs(os.path.join(workspace, "css"))
+                os.makedirs(os.path.join(workspace, "js"))
+                files = {
+                    "index.html": (
+                        '<!doctype html><link rel="stylesheet" href="css/style.css">'
+                        '<script src="js/app.js"></script>'
+                    ),
+                    "css/style.css": "body { color: #222; }",
+                    "js/app.js": "const rows = []; console.log(rows.length);",
+                }
+                for relative, content in files.items():
+                    with open(os.path.join(workspace, *relative.split("/")),
+                              "w", encoding="utf-8") as output:
+                        output.write(content)
+
+                valid = server.agent_workspace_validate_files(
+                    "503", list(files))
+                with open(os.path.join(workspace, "css", "style.css"),
+                          "w", encoding="utf-8") as output:
+                    output.write("body { background: url(../missing.png); }")
+                with open(os.path.join(workspace, "js", "app.js"),
+                          "w", encoding="utf-8") as output:
+                    output.write("const = ;")
+                invalid = server.agent_workspace_validate_files(
+                    "503", list(files))
+
+        self.assertTrue(valid["ok"])
+        self.assertEqual(
+            [check["validation"] for check in valid["checks"]],
+            ["valid_html_references", "valid_css_references", "valid_javascript"],
+        )
+        self.assertFalse(invalid["ok"])
+        self.assertTrue(any("Referenzierte Ressource fehlt" in check.get("error", "")
+                            for check in invalid["checks"]))
+        self.assertFalse(invalid["checks"][2]["ok"])
+
+    def test_javascript_validation_reports_missing_node_without_success_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                mock.patch.object(server, "BASE_DIR", directory),
+                mock.patch.object(
+                    server, "load_config", return_value={"CODE_DIR": "code_workspace"}),
+                mock.patch.object(
+                    server.subprocess, "run", side_effect=FileNotFoundError("node")),
+            ):
+                workspace = server.agent_workspace_for_chat("504")
+                app_path = os.path.join(workspace, "app.js")
+                with open(app_path, "w", encoding="utf-8") as output:
+                    output.write("const app = true;")
+                result = server.agent_workspace_validate_files("504", ["app.js"])
+
+        self.assertFalse(result["ok"])
+        self.assertIn("node", result["checks"][0]["error"].lower())
+
+    def test_agent_stream_creates_and_persists_a_verified_data_analysis_website(self):
+        html = (
+            '<!doctype html><html lang="de"><head><meta charset="utf-8">'
+            '<link rel="stylesheet" href="style.css">'
+            '<script defer src="app.js"></script></head><body>'
+            '<main><h1>Datenanalyse</h1><input id="csv-file" type="file" '
+            'accept=".csv,text/csv"><canvas id="chart"></canvas></main>'
+            '</body></html>'
+        )
+        css = "body { font-family: system-ui; } main { max-width: 960px; }"
+        javascript = (
+            "function summarize(values) {"
+            " const numbers = values.map(Number).filter(Number.isFinite);"
+            " return {count: numbers.length, total: numbers.reduce((a, b) => a + b, 0)};"
+            "}"
+        )
+        files = [
+            {"path": "index.html", "content": html},
+            {"path": "style.css", "content": css},
+            {"path": "app.js", "content": javascript},
+        ]
+
+        def make_task(task_id, title, task_type, required_tools, dependencies, expected):
+            return {
+                "id": task_id,
+                "title": title,
+                "description": "Erledige: " + title,
+                "type": task_type,
+                "phase_id": "phase-1",
+                "required_tools": required_tools,
+                "required_tool": required_tools[0] if required_tools else "",
+                "dependencies": dependencies,
+                "expected_output": expected,
+                "actual_output": "",
+                "output_summary": "",
+                "completed_tools": [],
+                "error": "",
+                "status": "pending",
+            }
+
+        plan = {
+            "title": "Datenanalyse-Website",
+            "description": "Erstellen und prüfen einer lokalen Datenanalyse-Website.",
+            "status": "pending",
+            "phases": [{
+                "id": "phase-1",
+                "title": "Website erstellen und prüfen",
+                "status": "pending",
+                "tasks": [
+                    make_task(
+                        "task-1-1", "Anforderungen analysieren", "reasoning", [], [],
+                        "Zusammengefasste Anforderungen.",
+                    ),
+                    make_task(
+                        "task-1-2", "HTML-Grundgerüst erstellen", "tool",
+                        ["create_workspace_file"], ["task-1-1"], "index.html",
+                    ),
+                    make_task(
+                        "task-1-3", "Stylesheet erstellen", "tool",
+                        ["create_workspace_file"], ["task-1-2"], "style.css",
+                    ),
+                    make_task(
+                        "task-1-4", "Datenanalyse-Skript erstellen", "tool",
+                        ["create_workspace_file"], ["task-1-3"], "app.js",
+                    ),
+                    make_task(
+                        "task-1-5", "Website-Dateien validieren", "verification",
+                        ["validate_workspace_files"], ["task-1-4"],
+                        "Alle drei Dateien und Verweise sind gültig.",
+                    ),
+                    make_task(
+                        "task-1-6", "Website-Artefakt speichern", "approval",
+                        ["create_artifact"], ["task-1-5"],
+                        "Vorschau und dauerhafte Projektdateien sind verfügbar.",
+                    ),
+                ],
+            }],
+        }
+
+        def tool_response(call_id, name, arguments):
+            return {
+                "choices": [{
+                    "message": {
+                        "tool_calls": [{
+                            "id": call_id,
+                            "function": {
+                                "name": name,
+                                "arguments": json.dumps(arguments),
+                            },
+                        }],
+                    },
+                }],
+            }
+
+        model_responses = [
+            {"choices": [{"message": {
+                "content": "Die Seite benötigt HTML, Styles, CSV-Auswertung und eine Vorschau."
+            }}]},
+            tool_response("call-html", "create_workspace_file", {
+                "path": "index.html", "content": html,
+            }),
+            tool_response("call-css", "create_workspace_file", {
+                "path": "style.css", "content": css,
+            }),
+            tool_response("call-js", "create_workspace_file", {
+                "path": "app.js", "content": javascript,
+            }),
+            tool_response("call-verify", "validate_workspace_files", {
+                "files": ["index.html", "style.css", "app.js"],
+            }),
+            tool_response("call-artifact", "create_artifact", {
+                "title": "Datenanalyse",
+                "type": "website",
+                "files": files,
+            }),
+            {"choices": [{"message": {
+                "content": "Die Datenanalyse-Website wurde gespeichert und geprüft."
+            }}]},
+        ]
+        model_requests = []
+
+        class ModelResponse:
+            def __init__(self, value):
+                self.body = json.dumps(value).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return self.body
+
+        def fake_urlopen(request, timeout):
+            model_requests.append(json.loads(request.data.decode("utf-8")))
+            return ModelResponse(model_responses.pop(0))
+
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                mock.patch.object(server, "DB_PATH", os.path.join(directory, "chat.db")),
+                mock.patch.object(server, "BASE_DIR", directory),
+                mock.patch.object(server, "ARTIFACT_DIR", os.path.join(directory, "artifacts")),
+                mock.patch.object(
+                    server, "load_config", return_value={"CODE_DIR": "code_workspace"}),
+                mock.patch.object(server, "get_key", return_value="offline-test-key"),
+                mock.patch.object(agent_runtime, "create_plan", return_value=copy.deepcopy(plan)),
+                mock.patch.object(
+                    agent_runtime.urllib.request, "urlopen", side_effect=fake_urlopen),
+            ):
+                server.init_db()
+                connection = server.db()
+                try:
+                    now = time.time()
+                    cursor = connection.execute(
+                        "INSERT INTO chats(user_id,title,created_at,updated_at) VALUES(?,?,?,?)",
+                        (7, "Datenanalyse", now, now),
+                    )
+                    chat_id = str(cursor.lastrowid)
+                    connection.commit()
+                finally:
+                    connection.close()
+
+                events = []
+                with redirect_stdout(io.StringIO()):
+                    server.run_stream({
+                        "user_id": 7,
+                        "chat_id": chat_id,
+                        "model": "offline-test-model",
+                        "history": [
+                            {"role": "system", "content": server.chat_creation_mode_instruction(
+                                "website", agent_mode=True, agent_write_allowed=True)},
+                            {"role": "user", "content": "Mache eine Website für Data Analyse."},
+                        ],
+                        "research_question": "Mache eine Website für Data Analyse.",
+                        "agent_mode": True,
+                        "agent_write_allowed": True,
+                        "stop": False,
+                    }, events.append)
+
+                connection = server.db()
+                try:
+                    run = connection.execute(
+                        "SELECT id,state,plan FROM agent_runs WHERE chat_id=?",
+                        (chat_id,),
+                    ).fetchone()
+                    change_count = connection.execute(
+                        "SELECT COUNT(*) FROM agent_file_changes WHERE run_id=?",
+                        (run["id"],),
+                    ).fetchone()[0]
+                finally:
+                    connection.close()
+                workspace = server.agent_workspace_for_chat(chat_id)
+                saved_files = {}
+                for path in ("index.html", "style.css", "app.js"):
+                    with open(os.path.join(workspace, path), "r", encoding="utf-8") as saved:
+                        saved_files[path] = saved.read()
+                artifacts = server.artifact_service.list_artifacts(
+                    server.DB_PATH, 7, "website")
+                artifact = server.artifact_service.get_artifact(
+                    server.DB_PATH, 7, artifacts[0]["id"])
+
+        self.assertEqual(run["state"], "COMPLETED")
+        self.assertEqual(change_count, 3)
+        self.assertEqual(saved_files, {
+            "index.html": html,
+            "style.css": css,
+            "app.js": javascript,
+        })
+        self.assertEqual(artifact["chat_id"], chat_id)
+        self.assertEqual(artifact["metadata"]["entry"], "index.html")
+        self.assertEqual(
+            {item["path"] for item in artifact["files"]},
+            {"index.html", "style.css", "app.js"},
+        )
+        self.assertTrue(all(
+            task["status"] == "completed"
+            for task in json.loads(run["plan"])["phases"][0]["tasks"]
+        ))
+        self.assertEqual(
+            [request["tool_choice"]["function"]["name"]
+             for request in model_requests[1:6]],
+            [
+                "create_workspace_file",
+                "create_workspace_file",
+                "create_workspace_file",
+                "validate_workspace_files",
+                "create_artifact",
+            ],
+        )
+        self.assertTrue(any(
+            event.get("event_type") == "agent.artifact_created" for event in events
+        ))
 
     def test_code_file_creation_and_update_are_logged_without_contents(self):
         terminal = io.StringIO()
@@ -340,6 +826,13 @@ class UnifiedAppRoutingTests(unittest.TestCase):
                     "Creation mode:",
                     server.chat_creation_mode_instruction(mode),
                 )
+        agent_instruction = server.chat_creation_mode_instruction(
+            "website", agent_mode=True, agent_write_allowed=True)
+        self.assertIn("real files", agent_instruction)
+        self.assertIn("create_artifact", agent_instruction)
+        readonly_instruction = server.chat_creation_mode_instruction(
+            "website", agent_mode=True, agent_write_allowed=False)
+        self.assertIn("not approved", readonly_instruction)
         for invalid in ("shell", [], {"mode": "website"}):
             with self.subTest(invalid=invalid):
                 with self.assertRaises(ValueError):
@@ -507,6 +1000,10 @@ class UnifiedAppRoutingTests(unittest.TestCase):
                     "path": "site/index.html",
                     "content": "<!doctype html><html><head><title>Generated</title></head><body>OK</body></html>",
                 })
+                tool_text += "\n```tool\n%s\n```" % json.dumps({
+                    "tool": "ls",
+                    "path": "site",
+                })
                 sess = {
                     "id": "test-stream",
                     "chat_id": chat_id,
@@ -519,9 +1016,10 @@ class UnifiedAppRoutingTests(unittest.TestCase):
                     "changed_files": [],
                 }
                 events = []
+                terminal = io.StringIO()
                 with mock.patch.object(
                     server, "code_call_model", side_effect=[tool_text, "Website fertig."]
-                ):
+                ), redirect_stdout(terminal):
                     server.code_agent_loop(sess, events.append)
 
                 artifact_events = [event for event in events if event["type"] == "artifact"]
@@ -529,6 +1027,8 @@ class UnifiedAppRoutingTests(unittest.TestCase):
                 self.assertEqual(artifact_events[0]["artifact"]["title"], "Generated")
                 self.assertEqual(events[-1]["type"], "done")
                 self.assertEqual(len(server.code_list_artifacts(7)), 1)
+                self.assertIn('[FILE] created path="site/index.html"', terminal.getvalue())
+                self.assertIn('[CODE] tool_finished tool="ls"', terminal.getvalue())
 
     def test_code_chat_workspaces_are_isolated_by_chat_id(self):
         with tempfile.TemporaryDirectory() as directory:

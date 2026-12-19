@@ -10,7 +10,10 @@ import time
 import zipfile
 
 
-ALLOWED_TYPES = {"website", "code_project", "document", "presentation", "spreadsheet", "diagram"}
+ALLOWED_TYPES = {
+    "website", "code_project", "document", "presentation",
+    "spreadsheet", "data_analysis", "diagram",
+}
 MAX_FILES = 80
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_ARTIFACT_BYTES = 20 * 1024 * 1024
