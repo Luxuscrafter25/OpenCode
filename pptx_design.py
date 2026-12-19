@@ -5,10 +5,9 @@ Die KI liefert Inhalt und Struktur als Markdown (`## Folie: Titel`, optionale
 Metazeilen wie `**Layout:**`, `**Kennzahl:**`, `**Notiz:**`). Das Aussehen
 bestimmt ausschließlich dieses Modul:
 
-* feste Themes mit Rollenfarben und Schriftpaar, automatisch nach Themeninhalt
-  ausgewählt und in das echte Office-Theme der Datei geschrieben
+* feste Themes mit Rollenfarben und Schriftpaar, Theme-Farben/-Schriften werden
+  in das echte Office-Theme der Datei geschrieben
 * Layoutbibliothek auf Basis angepasster Folienlayouts (Titel, Abschnitt, Inhalt)
-* Inhaltsanalyse zur Auswahl geeigneter Prozess-, Zeitstrahl- und Infografiklayouts
 * Kontrastprüfung (WCAG AA, 4,5:1) für jede Textfarbe
 * feste Schriftgrößenskala; zu viel Text wird verteilt statt verkleinert
 * native, bearbeitbare PowerPoint-Diagramme und Tabellen
@@ -19,6 +18,7 @@ Das Modul kennt den Server nicht. Bildzugriff wird über `helpers` injiziert.
 import io
 import math
 import re
+import zlib
 import zipfile
 from urllib.parse import urlparse
 
@@ -32,7 +32,6 @@ from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
-from pptx_intelligence import infer_layout, infer_theme_key
 
 # ---------------------------------------------------------------------------
 # Raster und Größenskala
@@ -281,6 +280,110 @@ def _theme_key(text):
     return None
 
 
+
+# ---------------------------------------------------------------------------
+# Stile: Struktur und Dekor, unabhängig von den Farb-Themes
+# ---------------------------------------------------------------------------
+# cover  = Gestaltung der Titel-/Schlussfolie
+# section= Aufbau der Abschnittsfolien
+# mark   = Markierung unter/neben dem Folientitel
+# deco   = Hintergrunddekor der Inhaltsfolien
+# card   = Kartenstil (filled, outline, topbar, leftbar)
+# alt    = Hintergrund wechselt zwischen Folien
+_STYLE_DEFS = {
+    "klassisch-orbs": dict(name="Klassisch Orbs", cover="orbs", section="left", mark="bar", deco="none", card="filled", alt=True),
+    "magazin": dict(name="Magazin", cover="band", section="split", mark="long", deco="ribbon", card="leftbar", alt=False),
+    "rahmen": dict(name="Rahmen", cover="frame", section="center", mark="dots", deco="frame", card="outline", alt=False),
+    "skyline": dict(name="Skyline", cover="skyline", section="bar", mark="bar", deco="bottom-band", card="topbar", alt=True),
+    "mosaik": dict(name="Mosaik", cover="blocks", section="top", mark="tag", deco="dotrow", card="filled", alt=False),
+    "diagonale": dict(name="Diagonale", cover="diagonal", section="left", mark="side", deco="corner-tri", card="leftbar", alt=True),
+    "ring": dict(name="Ring", cover="ring", section="center", mark="long", deco="half-circle", card="outline", alt=False),
+    "punktraster": dict(name="Punktraster", cover="dots", section="split", mark="dots", deco="dotrow", card="topbar", alt=True),
+    "treppe": dict(name="Treppe", cover="stairs", section="bar", mark="tag", deco="left-stripe", card="filled", alt=False),
+    "zentriert": dict(name="Zentriert", cover="centered", section="center", mark="none", deco="top-band", card="topbar", alt=True),
+    "dreieck": dict(name="Dreieck", cover="tri", section="left", mark="bar", deco="chevrons", card="filled", alt=False),
+    "kopfband": dict(name="Kopfband", cover="band", section="top", mark="none", deco="top-band", card="outline", alt=False),
+    "seitenband": dict(name="Seitenband", cover="split", section="split", mark="side", deco="left-stripe", card="leftbar", alt=True),
+    "lesezeichen": dict(name="Lesezeichen", cover="orbs", section="bar", mark="dots", deco="ribbon", card="topbar", alt=False),
+    "doppellinie": dict(name="Doppellinie", cover="frame", section="left", mark="long", deco="double-rule", card="outline", alt=True),
+    "ecken": dict(name="Ecken", cover="tri", section="center", mark="none", deco="corner-tri", card="filled", alt=True),
+    "orbit": dict(name="Orbit", cover="ring", section="top", mark="dots", deco="side-circles", card="filled", alt=False),
+    "bauhaus": dict(name="Bauhaus", cover="blocks", section="bar", mark="side", deco="bottom-band", card="leftbar", alt=True),
+    "linienraster": dict(name="Linienraster", cover="lines", section="left", mark="long", deco="double-rule", card="topbar", alt=False),
+    "sonne": dict(name="Sonne", cover="sun", section="center", mark="bar", deco="corner-circle", card="filled", alt=True),
+    "raute": dict(name="Raute", cover="diamonds", section="top", mark="dots", deco="chevrons", card="outline", alt=False),
+    "streifen": dict(name="Streifen", cover="stripes", section="split", mark="side", deco="top-band", card="leftbar", alt=True),
+    "terrasse": dict(name="Terrasse", cover="stairs", section="left", mark="tag", deco="frame", card="topbar", alt=False),
+    "klar": dict(name="Klar", cover="centered", section="bar", mark="long", deco="none", card="outline", alt=False),
+}
+STYLE_NAMES = [d["name"] for d in _STYLE_DEFS.values()]
+DEFAULT_STYLE = "klassisch-orbs"
+
+# Stimmungen: Stichwörter -> passende Themes (nach Namen)
+_MOODS = (
+    (("ki ", "daten", "software", "digital", "tech", "code", "cyber", "algorithm", "computer",
+      "cloud", "netzwerk", "roboter", "internet", "app", "programmier", "künstliche", "ai "),
+     ("Modern Dunkel", "Data Viz Dark", "Cyber Neon", "Electric Indigo", "Aurora Gradient",
+      "Terminal Green", "Blueprint", "Cosmic Violet", "Midnight Teal", "Deep Ocean")),
+    (("natur", "umwelt", "klima", "pflanze", "tier", "wald", "öko", "nachhalt", "biolog",
+      "garten", "landwirt", "wetter", "energie"),
+     ("Natur Wald", "Nordic Aurora", "Alpine Mist", "Moss & Stone", "Palm House", "Mint Atelier",
+      "Citrus Fresh", "Mediterranean", "Glacier")),
+    (("unternehmen", "firma", "markt", "strategie", "umsatz", "vertrieb", "marketing", "business",
+      "kunde", "finanz", "wirtschaft", "projekt", "budget", "management", "bilanz"),
+     ("Business Blau", "Slate Executive", "Cobalt Signal", "Industrial Blue", "Steel & Amber",
+      "Clean Hell", "Emerald Ledger", "Royal Burgundy", "Blue Hour")),
+    (("geschichte", "literatur", "philosoph", "studie", "forschung", "universität", "theorie",
+      "recht", "politik", "kultur", "sprache", "antike", "religion", "gesellschaft"),
+     ("Akademisch", "Editorial Bordeaux", "Paper & Ink", "Lemon Editorial", "Lavender Paper",
+      "Blue Hour", "Royal Burgundy", "Redwood")),
+    (("design", "kunst", "kreativ", "musik", "film", "mode", "foto", "spiel", "party", "reise",
+      "kinder", "marke", "event", "social"),
+     ("Kreativ", "Sakura", "Coral Studio", "Peach Sorbet", "Prism", "Night Market",
+      "Neon Tangerine", "Violet Atelier", "Rose Quartz", "Orchid Night")),
+    (("essen", "kochen", "ernährung", "rezept", "wein", "kaffee", "handwerk", "architektur",
+      "wohnen", "café", "restaurant", "backen"),
+     ("Warm Sand", "Terracotta", "Desert Dusk", "Harvest", "Cocoa & Cream", "Redwood",
+      "Copperline", "Midnight Rose", "Obsidian Gold")),
+    (("medizin", "gesundheit", "physik", "chemie", "mathe", "labor", "wasser", "ozean", "meer",
+      "weltraum", "planet", "astronom", "universum", "biologie", "anatomie"),
+     ("Arctic Blue", "Coastal Light", "Fjord", "Monsoon", "Deep Ocean", "Glacier", "Clean Hell",
+      "Cosmic Violet", "Midnight Teal")),
+)
+
+
+def _style_key(text):
+    value = _theme_identifier(text)
+    if not value:
+        return None
+    for key, definition in _STYLE_DEFS.items():
+        if _theme_identifier(key) in value or _theme_identifier(definition["name"]) in value:
+            return key
+    return None
+
+
+def choose_design(title, content, theme_key=None, style_key=None):
+    """Wählt automatisch Theme und Stil passend zum Thema (deterministisch je Titel)."""
+    text = (" %s %s " % (title, str(content or "")[:4000])).lower()
+    seed = zlib.crc32(("%s|%s" % (title, str(content or "")[:600])).encode("utf-8"))
+    if not style_key:
+        keys = list(_STYLE_DEFS)
+        style_key = keys[(seed >> 3) % len(keys)]
+    if not theme_key:
+        best, best_score = None, 0
+        for words, names in _MOODS:
+            score = sum(text.count(w) for w in words)
+            if score > best_score:
+                best, best_score = names, score
+        if best:
+            pool = [k for k, d in _THEME_DEFS.items() if d["name"] in best]
+        else:
+            pool = list(_THEME_DEFS)
+        theme_key = pool[(seed >> 11) % len(pool)]
+    return theme_key, style_key
+
+
+
 def _finalize_theme(raw):
     t = dict(raw)
     for key in ("bg", "surface", "primary", "accent", "text", "muted", "title",
@@ -437,13 +540,15 @@ def _meta(line):
     match = re.match(r"^\*\*\s*([^*:]{2,40}?)\s*:?\s*\*\*\s*:?\s*(.*)$", line)
     if not match:
         match = re.match(
-            r"^(Theme|Layout|Design|Bild|Kennzahl|Kennzahlen|Diagramm|Notiz|Notizen|"
+            r"^(Theme|Stil|Style|Layout|Design|Bild|Kennzahl|Kennzahlen|Diagramm|Notiz|Notizen|"
             r"Sprechernotiz|Übergang|Uebergang)\s*:\s*(.*)$", line, re.IGNORECASE)
     if not match:
         return None
     label, value = match.group(1).strip().lower(), match.group(2).strip()
     if label == "theme":
         return "theme", value
+    if label in ("stil", "style"):
+        return "style", value
     if "übergang" in label or "uebergang" in label:
         return "transition", value
     if label.startswith("layout"):
@@ -491,7 +596,7 @@ def _parse_number(value):
 
 
 def parse_deck(content, title):
-    deck = {"theme": None, "transition": None, "palette_lines": []}
+    deck = {"theme": None, "style": None, "transition": None, "palette_lines": []}
     slides = []
     current = None
     lines = str(content or "").splitlines()
@@ -514,6 +619,9 @@ def parse_deck(content, title):
             key, value = meta
             if key == "theme":
                 deck["theme"] = deck["theme"] or value
+                continue
+            if key == "style":
+                deck["style"] = deck["style"] or value
                 continue
             if key == "transition":
                 deck["transition"] = value
@@ -571,19 +679,12 @@ def parse_deck(content, title):
                 current["items"].append({"type": "table", "rows": rows})
                 continue
             line = " ".join(block)
-        ordered_match = re.match(r"^(\d+)[.)]\s+", line)
         is_bullet = bool(re.match(r"^(?:[-*+]|\d+[.)])\s+", line))
         raw = re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", line)
         text = _clean(raw)
         if text:
             current["items"].append(
-                {
-                    "type": "bullet" if is_bullet else "text",
-                    "text": text,
-                    "raw": raw,
-                    "ordered": bool(ordered_match),
-                    "order": int(ordered_match.group(1)) if ordered_match else None,
-                })
+                {"type": "bullet" if is_bullet else "text", "text": text, "raw": raw})
     if current:
         slides.append(current)
     if not slides:
@@ -700,7 +801,8 @@ def choose_kind(slide, index, total):
             return "chart" if slide["chart"] and _numeric_table(tables[0]["rows"]) else "table"
         return "infographic"
     if hint == "timeline":
-        return "timeline"
+        if texts:
+            return "process"
     if slide["kpis"]:
         return "kpi"
     if slide["quote"]:
@@ -728,9 +830,6 @@ def choose_kind(slide, index, total):
         return "fullbleed"
     if hint in ("cards", "cards2", "cards3", "compare") and len(texts) >= 2:
         return "cards"
-    inferred = infer_layout(slide)
-    if inferred:
-        return inferred
     if len(texts) == 1 and not slide["image_id"]:
         return "statement"
     if 2 <= len(texts) <= 4 and not slide["image_id"] and sum(
@@ -794,9 +893,6 @@ def plan_slides(slides, theme, report):
     titles = [s["title"] for s in slides]
     for index, slide in enumerate(slides):
         kind = choose_kind(slide, index, total)
-        if not slide["hint"] and kind in ("timeline", "process", "infographic"):
-            report.append(
-                "Layout automatisch für '%s' gewählt: %s." % (slide["title"], kind))
         base = dict(slide, kind=kind)
         pieces = []
         texts = _text_items(slide)
@@ -1063,8 +1159,10 @@ class P(object):
 
 
 class Renderer(object):
-    def __init__(self, prs, layouts, theme, images, deck_title, report):
+    def __init__(self, prs, layouts, theme, images, deck_title, report, style=None):
         self.prs, self.layouts, self.t = prs, layouts, theme
+        self.style = style or _STYLE_DEFS[DEFAULT_STYLE]
+        self._bk = 2
         self.images, self.deck_title, self.report = images, deck_title, report
         self.total = 0
         self.number = 0
@@ -1098,9 +1196,28 @@ class Renderer(object):
         return shape
 
     def card(self, slide, x, y, w, h, fill=None, radius=None):
-        radius = self.t["radius"] if radius is None else radius
+        t = self.t
+        radius = t["radius"] if radius is None else radius
         kind = MSO_SHAPE.ROUNDED_RECTANGLE if radius > 0 else MSO_SHAPE.RECTANGLE
-        return self.shape(slide, kind, x, y, w, h, fill or self.t["surface"], radius=radius)
+        mode = self.style.get("card", "filled")
+        line = None
+        if fill is None:
+            try:
+                slide_bg = _hex(slide.background.fill.fore_color.rgb)
+            except (AttributeError, TypeError, ValueError):
+                slide_bg = t["bg"]
+            if mode == "outline":
+                fill, line = slide_bg, blend(t["bg"], t["muted"], 0.5)
+            else:
+                fill = t["bg"] if slide_bg == t["surface"] else t["surface"]
+        shape = self.shape(slide, kind, x, y, w, h, fill, line=line, radius=radius)
+        if line:
+            shape.line.width = Pt(1.5)
+        if mode == "topbar":
+            self.shape(slide, MSO_SHAPE.RECTANGLE, x + radius, y, w - 2 * radius, 0.07, t["accent"])
+        elif mode == "leftbar":
+            self.shape(slide, MSO_SHAPE.RECTANGLE, x, y + radius, 0.08, h - 2 * radius, t["accent"])
+        return shape
 
     def to_back(self, slide, shape, position=2):
         tree = slide.shapes._spTree
@@ -1140,6 +1257,7 @@ class Renderer(object):
             slide.background.fill.solid()
             slide.background.fill.fore_color.rgb = self.rgb(background)
         self.number += 1
+        self._bk = 2
         if notes:
             slide.notes_slide.notes_text_frame.text = notes
         self.add_transition(slide)
@@ -1159,13 +1277,151 @@ class Renderer(object):
             anchor = slide._element.find(qn("p:cSld"))
         anchor.addnext(node)
 
+
+    # -- Stilbausteine ------------------------------------------------------
+    def deco_shape(self, slide, kind, x, y, w, h, fill, alpha=None, rotation=None, flip=False):
+        """Dekorform hinter allen Inhalten (Erstellreihenfolge = Stapelreihenfolge)."""
+        shape = self.shape(slide, kind, x, y, w, h, fill, alpha=alpha)
+        if rotation:
+            shape.rotation = rotation
+        if flip:
+            shape._element.spPr.find(qn("a:xfrm")).set("flipH", "1")
+        self.to_back(slide, shape, self._bk)
+        self._bk += 1
+        return shape
+
+    def title_mark(self, slide):
+        t, mark = self.t, self.style.get("mark", "bar")
+        R, O = MSO_SHAPE.RECTANGLE, MSO_SHAPE.OVAL
+        if mark == "bar":
+            self.shape(slide, R, MARGIN, 1.74, 0.9, 0.06, t["accent"])
+        elif mark == "long":
+            self.shape(slide, R, MARGIN, 1.76, CW, 0.02, blend(t["bg"], t["muted"], 0.35))
+            self.shape(slide, R, MARGIN, 1.74, 0.9, 0.06, t["accent"])
+        elif mark == "side":
+            self.shape(slide, R, 0.38, 0.5, 0.1, 1.12, t["accent"])
+        elif mark == "dots":
+            for i, a in enumerate((None, 60, 30)):
+                self.shape(slide, O, MARGIN + i * 0.27, 1.72, 0.15, 0.15, t["accent"], alpha=a)
+        elif mark == "tag":
+            self.shape(slide, MSO_SHAPE.ROUNDED_RECTANGLE, MARGIN, 0.2, 1.0, 0.11, t["accent"], radius=0.05)
+
+    def deco(self, slide, kind):
+        t = self.t
+        R, O = MSO_SHAPE.RECTANGLE, MSO_SHAPE.OVAL
+        a, p, edge = t["accent"], t["primary"], blend(t["bg"], t["muted"], 0.35)
+        d = self.deco_shape
+        if kind == "corner-circle":
+            d(slide, O, SLIDE_W - 2.6, -1.9, 4.6, 4.6, a, alpha=10)
+        elif kind == "top-band":
+            d(slide, R, 0, 0, SLIDE_W, 0.2, p)
+            d(slide, R, 0, 0, 2.4, 0.2, a)
+        elif kind == "left-stripe":
+            d(slide, R, 0, 0, 0.26, SLIDE_H, p)
+            d(slide, R, 0, 0, 0.26, 1.6, a)
+        elif kind == "ribbon":
+            d(slide, R, MARGIN, 0, 0.55, 0.38, a)
+        elif kind == "double-rule":
+            d(slide, R, MARGIN, 0.3, CW, 0.015, edge)
+            d(slide, R, MARGIN, 0.27, 0.9, 0.05, a)
+        elif kind == "frame":
+            for x, y, w, h in ((0.2, 0.2, SLIDE_W - 0.4, 0.03), (0.2, SLIDE_H - 0.23, SLIDE_W - 0.4, 0.03),
+                               (0.2, 0.2, 0.03, SLIDE_H - 0.4), (SLIDE_W - 0.23, 0.2, 0.03, SLIDE_H - 0.4)):
+                d(slide, R, x, y, w, h, edge)
+        elif kind == "dotrow":
+            for i in range(9):
+                d(slide, O, SLIDE_W - MARGIN - 1.8 + i * 0.2, 0.2, 0.1, 0.1, a, alpha=55)
+        elif kind == "bottom-band":
+            d(slide, R, 0, SLIDE_H - 0.12, SLIDE_W, 0.12, p)
+            d(slide, R, 0, SLIDE_H - 0.12, 2.2, 0.12, a)
+        elif kind == "half-circle":
+            d(slide, O, SLIDE_W - 3.2, SLIDE_H - 3.0, 5.0, 5.0, a, alpha=8)
+        elif kind == "side-circles":
+            d(slide, O, -1.6, 4.6, 3.6, 3.6, p, alpha=9)
+            d(slide, O, -0.4, 5.9, 1.8, 1.8, a, alpha=12)
+        elif kind == "chevrons":
+            for i, al in enumerate((70, 45, 25)):
+                d(slide, MSO_SHAPE.CHEVRON, SLIDE_W - MARGIN - 1.0 + i * 0.32, 0.14, 0.26, 0.26, a, alpha=al)
+        elif kind == "corner-tri":
+            d(slide, MSO_SHAPE.RIGHT_TRIANGLE, SLIDE_W - 0.9, 0, 0.9, 0.9, a, rotation=180)
+
+    def cover_deco(self, slide, kind):
+        t = self.t
+        R, O = MSO_SHAPE.RECTANGLE, MSO_SHAPE.OVAL
+        ca, cf, cb = t["cover_accent"], t["cover_fg"], t["cover_bg"]
+        d = self.deco_shape
+        W, H = SLIDE_W, SLIDE_H
+        if kind == "orbs":
+            d(slide, O, 8.6, -1.6, 7.2, 7.2, ca, alpha=16)
+            d(slide, O, 10.4, 3.9, 4.6, 4.6, cf, alpha=8)
+        elif kind == "band":
+            d(slide, R, 9.9, 0, W - 9.9, H, ca, alpha=14)
+            d(slide, R, 9.9, 0, 0.06, H, ca)
+        elif kind == "frame":
+            for x, y, w, h in ((0.35, 0.35, W - 0.7, 0.04), (0.35, H - 0.39, W - 0.7, 0.04),
+                               (0.35, 0.35, 0.04, H - 0.7), (W - 0.39, 0.35, 0.04, H - 0.7)):
+                d(slide, R, x, y, w, h, cf, alpha=45)
+            for x, y in ((0.27, 0.27), (W - 0.51, 0.27), (0.27, H - 0.51), (W - 0.51, H - 0.51)):
+                d(slide, R, x, y, 0.24, 0.24, ca)
+        elif kind == "skyline":
+            heights = (1.6, 2.6, 2.1, 3.4, 2.8, 4.3, 3.1, 3.9)
+            for i, hh in enumerate(heights):
+                d(slide, R, 8.2 + i * 0.64, H - hh, 0.5, hh, ca, alpha=12 + (i % 3) * 5)
+        elif kind == "blocks":
+            pattern = ((R, ca, 100), (O, cf, 14), (R, cf, 10), (O, ca, 30), (R, ca, 24),
+                       (O, cf, 8), (R, cf, 14), (O, ca, 100), (R, ca, 14))
+            for i, (kd, col, al) in enumerate(pattern):
+                d(slide, kd, 9.4 + (i % 3) * 1.27, 1.2 + (i // 3) * 1.27, 1.15, 1.15, col,
+                  alpha=None if al == 100 else al)
+        elif kind == "diagonal":
+            d(slide, R, 7.2, 2.0, 9.5, 2.6, ca, alpha=14, rotation=-30)
+            d(slide, R, 8.6, 3.9, 9.5, 0.9, cf, alpha=9, rotation=-30)
+        elif kind == "ring":
+            d(slide, O, 7.9, -0.6, 7.4, 7.4, ca, alpha=18)
+            d(slide, O, 8.5, 0.0, 6.2, 6.2, cb)
+            d(slide, O, 9.3, 0.8, 4.6, 4.6, cf, alpha=8)
+        elif kind == "dots":
+            for r in range(6):
+                for c in range(8):
+                    d(slide, O, 9.0 + c * 0.5, 1.0 + r * 0.5, 0.14, 0.14, ca, alpha=20 + c * 5)
+        elif kind == "stairs":
+            for i in range(5):
+                hh = 1.0 + i * 0.55
+                d(slide, R, 8.3 + i * 1.0, H - hh, 1.0, hh, ca, alpha=10 + i * 4)
+        elif kind == "centered":
+            d(slide, O, W / 2 - 3.4, H / 2 - 3.4, 6.8, 6.8, cf, alpha=5)
+            d(slide, R, W / 2 - 0.6, 0.8, 1.2, 0.05, ca)
+            d(slide, R, W / 2 - 0.6, H - 0.85, 1.2, 0.05, ca)
+        elif kind == "tri":
+            d(slide, MSO_SHAPE.RIGHT_TRIANGLE, W - 6.0, H - 4.2, 6.0, 4.2, ca, alpha=14, flip=True)
+            d(slide, MSO_SHAPE.RIGHT_TRIANGLE, W - 3.6, H - 2.6, 3.6, 2.6, cf, alpha=8, flip=True)
+        elif kind == "split":
+            d(slide, R, 8.7, 0, W - 8.7, H, blend(cb, cf, 0.1))
+            d(slide, O, 9.6, 1.3, 3.2, 3.2, ca, alpha=30)
+            d(slide, O, 11.2, 3.9, 1.8, 1.8, cf, alpha=14)
+        elif kind == "lines":
+            for i in range(14):
+                d(slide, R, 8.6 + (i % 3) * 0.4, 0.9 + i * 0.4, 4.7 - (i % 3) * 0.4, 0.03, ca, alpha=35)
+        elif kind == "sun":
+            for rad, al in ((3.6, 6), (2.7, 9), (1.8, 12), (0.9, 22)):
+                d(slide, O, 11.2 - rad, 3.0 - rad, 2 * rad, 2 * rad, ca, alpha=al)
+        elif kind == "diamonds":
+            for r in range(3):
+                for c in range(4):
+                    d(slide, MSO_SHAPE.DIAMOND, 9.0 + c * 1.05, 1.4 + r * 1.05, 0.9, 0.9,
+                      ca if (r + c) % 3 == 0 else cf, alpha=26 if (r + c) % 3 == 0 else 10)
+        elif kind == "stripes":
+            for i in range(14):
+                d(slide, R, 8.6 + i * 0.34, 0, 0.16, H, ca, alpha=8 + i)
+
     def drop_placeholders(self, slide, keep=("title",)):
         for placeholder in list(slide.placeholders):
             name = str(placeholder.placeholder_format.type).lower()
             if not any(k in name for k in keep):
                 placeholder._element.getparent().remove(placeholder._element)
 
-    def set_title(self, slide, text, sizes, color=None, factor=None, width=CW, lines=2):
+    def set_title(self, slide, text, sizes, color=None, factor=None, width=CW, lines=2,
+                  geom=None, align=None):
         factor = factor or self.t["factor_head"]
         text = text if len(text) <= 118 else text[:115].rsplit(" ", 1)[0] + "…"
         size = sizes[-1]
@@ -1174,7 +1430,9 @@ class Renderer(object):
                 size = candidate
                 break
         title = slide.shapes.title
-        if slide.slide_layout.name == "Abschnitt":
+        if geom:
+            _geometry(title, *geom)
+        elif slide.slide_layout.name == "Abschnitt":
             _geometry(title, 0.9, 3.4, 10.5, 1.6)
         else:
             _geometry(title, MARGIN, TITLE_TOP, width, TITLE_H)
@@ -1182,6 +1440,8 @@ class Renderer(object):
         frame.text = text
         frame.word_wrap = True
         frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
+        if align == "c":
+            frame.paragraphs[0].alignment = PP_ALIGN.CENTER
         for run in frame.paragraphs[0].runs:
             run.font.size = Pt(size)
             run.font.bold = True
@@ -1198,11 +1458,13 @@ class Renderer(object):
                   [P(label, CAPTION_SIZE, color, align="r")], anchor="middle")
 
     def content_slide(self, plan, with_footer=True):
-        background = self.t["surface"] if (self.number + 1) % 2 == 0 else self.t["bg"]
+        alternate = self.style.get("alt", True) and (self.number + 1) % 2 == 0
+        background = self.t["surface"] if alternate else self.t["bg"]
         slide = self.new_slide("Inhalt", background=background, notes=plan.get("notes", ""))
         self.drop_placeholders(slide)
+        self.deco(slide, self.style.get("deco", "none"))
         self.set_title(slide, plan["title"], TITLE_SIZES)
-        self.shape(slide, MSO_SHAPE.RECTANGLE, MARGIN, 1.74, 0.9, 0.06, self.t["accent"])
+        self.title_mark(slide)
         if with_footer:
             self.footer(slide, self.t["muted"])
         return slide
@@ -1273,9 +1535,14 @@ class Renderer(object):
             picture = slide.shapes[-1]
             self.to_back(slide, picture)
         else:
-            self.shape(slide, MSO_SHAPE.OVAL, 8.6, -1.6, 7.2, 7.2, t["cover_accent"], alpha=16, back=True)
-            self.shape(slide, MSO_SHAPE.OVAL, 10.4, 3.9, 4.6, 4.6, t["cover_fg"], alpha=8, back=True)
-        text_w = 6.7 if has_image else 10.4
+            self.cover_deco(slide, self.style.get("cover", "orbs"))
+        cover_kind = self.style.get("cover", "orbs")
+        widths = {"band": 8.6, "frame": 10.4, "skyline": 7.8, "blocks": 8.2, "diagonal": 8.0,
+                  "ring": 7.4, "dots": 8.0, "stairs": 7.6, "centered": 10.4, "tri": 8.4,
+                  "split": 7.4, "lines": 7.6, "sun": 7.4, "diamonds": 8.0, "stripes": 7.8}
+        centered = (not has_image) and cover_kind == "centered"
+        text_w = 6.7 if has_image else widths.get(cover_kind, 10.4)
+        text_x = (SLIDE_W - text_w) / 2 if centered else 0.9
         title = plan["title"] if len(plan["title"]) <= 130 else plan["title"][:127].rsplit(" ", 1)[0] + "…"
         title_h = 3.7
         size = COVER_SIZES[-1]
@@ -1283,13 +1550,16 @@ class Renderer(object):
             if count_lines(title, text_w, candidate, t["factor_head"] * 1.1) * candidate * 1.15 / 72 <= title_h:
                 size = candidate
                 break
-        self.shape(slide, MSO_SHAPE.RECTANGLE, 0.9, 4.98, 1.1, 0.09, t["cover_accent"])
+        rule_x = (SLIDE_W - 1.1) / 2 if centered else 0.9
+        self.shape(slide, MSO_SHAPE.RECTANGLE, rule_x, 4.98, 1.1, 0.09, t["cover_accent"])
         title_shape = slide.shapes.title
-        _geometry(title_shape, 0.9, 1.1, text_w, title_h)
+        _geometry(title_shape, text_x, 1.1, text_w, title_h)
         frame = title_shape.text_frame
         frame.text = title
         frame.word_wrap = True
         frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
+        if centered:
+            frame.paragraphs[0].alignment = PP_ALIGN.CENTER
         for run in frame.paragraphs[0].runs:
             run.font.size = Pt(size)
             run.font.bold = True
@@ -1297,13 +1567,15 @@ class Renderer(object):
         subtitle = [p for p in slide.placeholders if "SUBTITLE" in str(p.placeholder_format.type)]
         if texts:
             box = subtitle[0]
-            _geometry(box, 0.9, 5.3, text_w, 1.4)
+            _geometry(box, text_x, 5.3, text_w, 1.4)
             box.text_frame.word_wrap = True
             box.text_frame.margin_left = box.text_frame.margin_right = 0
             box.text_frame.margin_top = box.text_frame.margin_bottom = 0
             for position, line in enumerate(texts):
                 paragraph = box.text_frame.paragraphs[0] if position == 0 else box.text_frame.add_paragraph()
                 paragraph.text = line[:160]
+                if centered:
+                    paragraph.alignment = PP_ALIGN.CENTER
                 paragraph.space_after = Pt(6)
                 for run in paragraph.runs:
                     run.font.size = Pt(22 if position == 0 else 18)
@@ -1316,26 +1588,60 @@ class Renderer(object):
 
     def section(self, plan):
         t = self.t
+        variant = self.style.get("section", "left")
         slide = self.new_slide("Abschnitt", background=t["section_bg"], notes=plan.get("notes", ""))
         texts = [i["text"] for i in plan["items"] if i["type"] in ("bullet", "text")][:1]
-        self.text(slide, 0.9, 1.5, 4.0, 1.8,
-                  [P("%02d" % plan.get("section_no", 1), 96, t["section_accent"], bold=True, head=True)],
-                  anchor="bottom")
-        self.shape(slide, MSO_SHAPE.RECTANGLE, 0.9, 3.28, 1.1, 0.08, t["section_accent"])
-        self.set_title(slide, plan["title"], (44, 40, 36, 32), color=t["section_fg"], width=10.5)
+        number = "%02d" % plan.get("section_no", 1)
+        acc, fg = t["section_accent"], t["section_fg"]
+        R, O = MSO_SHAPE.RECTANGLE, MSO_SHAPE.OVAL
+        align = None
+        sizes = (44, 40, 36, 32)
+        lines = 2
+        if variant == "center":
+            num = (1.4, 1.2, 10.5, 1.8, 96, "c")
+            self.text(slide, 1.4, 1.2, 10.5, 1.8, [P(number, 96, acc, bold=True, head=True, align="c")], anchor="bottom")
+            self.shape(slide, R, (SLIDE_W - 1.1) / 2, 3.28, 1.1, 0.08, acc)
+            tgeom, bgeom, align = (1.4, 3.4, 10.5, 1.6), (1.4, 5.2, 10.5, 1.0), "c"
+            width = 10.5
+        elif variant == "split":
+            self.deco_shape(slide, R, 0, 0, 4.8, SLIDE_H, fg, alpha=10)
+            self.text(slide, 0.6, 2.2, 3.8, 3.0, [P(number, 120, acc, bold=True, head=True, align="c")], anchor="middle")
+            self.shape(slide, R, 5.5, 2.0, 1.1, 0.08, acc)
+            tgeom, bgeom, width = (5.5, 2.3, 7.1, 2.2), (5.5, 4.6, 7.1, 1.2), 7.1
+            sizes, lines = (40, 36, 32, 30, 28), 3
+        elif variant == "bar":
+            self.deco_shape(slide, O, 0.9, 2.6, 2.2, 2.2, fg, alpha=14)
+            self.text(slide, 0.9, 2.6, 2.2, 2.2, [P(number, 64, acc, bold=True, head=True, align="c")], anchor="middle")
+            self.shape(slide, R, 3.4, 2.6, 0.07, 2.2, acc)
+            tgeom, bgeom, width = (3.7, 2.5, 8.9, 1.5), (3.7, 4.2, 8.9, 1.0), 8.9
+            sizes = (40, 36, 32, 28)
+        elif variant == "top":
+            self.text(slide, 0.9, 0.9, 8.0, 3.0, [P(number, 140, acc, bold=True, head=True)], anchor="bottom")
+            self.shape(slide, R, 0.9, 4.2, 1.1, 0.08, acc)
+            tgeom, bgeom, width = (0.9, 4.5, 11.5, 1.5), (0.9, 6.0, 11.5, 0.8), 11.5
+            sizes = (44, 40, 36, 32)
+        else:
+            self.text(slide, 0.9, 1.5, 4.0, 1.8, [P(number, 96, acc, bold=True, head=True)], anchor="bottom")
+            self.shape(slide, R, 0.9, 3.28, 1.1, 0.08, acc)
+            tgeom, bgeom, width = (0.9, 3.4, 10.5, 1.6), (0.9, 5.2, 10.5, 1.0), 10.5
+        self.set_title(slide, plan["title"], sizes, color=fg, width=width, lines=lines,
+                       geom=tgeom, align=align)
         body = [p for p in slide.placeholders if "BODY" in str(p.placeholder_format.type)]
         if texts and body:
+            _geometry(body[0], *bgeom)
             frame = body[0].text_frame
             frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
             frame.text = texts[0][:160]
+            if align == "c":
+                frame.paragraphs[0].alignment = PP_ALIGN.CENTER
             for run in frame.paragraphs[0].runs:
-                run.font.color.rgb = self.rgb(t["section_fg"])
+                run.font.color.rgb = self.rgb(fg)
                 run.font.size = Pt(22)
         self.drop_placeholders(slide, keep=("title", "body"))
         for placeholder in list(slide.placeholders):
             if "BODY" in str(placeholder.placeholder_format.type) and not placeholder.text_frame.text:
                 placeholder._element.getparent().remove(placeholder._element)
-        self.footer(slide, ensure_contrast(blend(t["section_fg"], t["section_bg"], 0.2), t["section_bg"]),
+        self.footer(slide, ensure_contrast(blend(fg, t["section_bg"], 0.2), t["section_bg"]),
                     show_title=False)
         return slide
 
@@ -1977,24 +2283,9 @@ class Renderer(object):
             self.text(slide, MARGIN + 0.1, y, CW - 0.2, 0.3,
                       [P(source_title[:160], 16, link_color, bold=True, link=str(source["url"]))])
             detail = str(source.get("domain") or urlparse(source["url"]).hostname)
-            license_url = str(source.get("license_url") or "")
             if source.get("license"):
                 detail += " · " + str(source["license"])
-            license_link = None
-            parsed_license = urlparse(license_url)
-            try:
-                license_port = parsed_license.port
-            except ValueError:
-                license_port = -1
-            if (parsed_license.scheme == "https"
-                    and parsed_license.hostname == "creativecommons.org"
-                    and not parsed_license.username and not parsed_license.password
-                    and license_port in (None, 443)):
-                license_link = license_url
-            self.text(
-                slide, MARGIN + 0.1, y + 0.3, CW - 0.2, 0.24,
-                [P(detail[:200], CAPTION_SIZE, t["muted"], link=license_link)],
-            )
+            self.text(slide, MARGIN + 0.1, y + 0.3, CW - 0.2, 0.24, [P(detail[:200], CAPTION_SIZE, t["muted"])])
             if position < len(entries) - 1:
                 self.shape(slide, MSO_SHAPE.RECTANGLE, MARGIN + 0.1, y + pitch - 0.04, CW - 0.2, 0.01, t["border"])
         self.footer(slide, t["muted"])
@@ -2175,16 +2466,17 @@ def build_presentation(title, content, web_images=None, sources=None, helpers=No
 
     key = _theme_key(deck["theme"])
     palette = legacy_palette(deck["palette_lines"])
+    style_key = _style_key(deck.get("style"))
+    outline = " ".join(sl["title"] for sl in slides)
+    auto_theme, style_key = choose_design(title, outline + " " + content, key, style_key)
     if len(palette) >= 2:
         raw_theme = theme_from_palette(palette)
-    elif key:
-        raw_theme = _THEME_DEFS[key]
     else:
-        key = infer_theme_key(title, content)
-        raw_theme = _THEME_DEFS[key or DEFAULT_THEME]
-        if key:
-            report.append("Thema automatisch nach Deck-Inhalt gewählt: %s." % raw_theme["name"])
+        raw_theme = _THEME_DEFS[key or auto_theme]
     theme = _finalize_theme(raw_theme)
+    style = _STYLE_DEFS[style_key]
+    report.append("Design: Theme „%s“ · Stil „%s“ (automatisch gewählt, falls nicht vorgegeben)." % (
+        theme["name"], style["name"]))
 
     assets = {}
     for asset in web_images or []:
@@ -2231,7 +2523,7 @@ def build_presentation(title, content, web_images=None, sources=None, helpers=No
 
     plan = plan_slides(slides, theme, report)
     renderer = Renderer(prs, layouts, theme, {"assets": assets, "sources": sources_by_id,
-                                              "download": download}, title, report)
+                                              "download": download}, title, report, style)
     transition = re.sub(r"[^a-zäöüß]", "", str(deck["transition"] or "").lower())
     if transition.startswith(("kein", "aus", "ohne", "none")):
         renderer.transition = None
