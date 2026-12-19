@@ -167,35 +167,10 @@
     m.appendChild(g); m.appendChild(body);
     $("msgs").appendChild(m);
     toBottom();
-    return { msg: m, g: g, gb: gb, body: body, liveText: liveText, text: "", reason: "" };
-  }
-  function newToolGroup(summary) {
-    var wrap = el("div", "tgroup");
-    var head = el("div", "t-head");
-    head.innerHTML = CHEV + "<span></span>";
-    head.getElementsByTagName("span")[0].textContent = summary;
-    var body = el("div", "t-body");
-    head.onclick = function () {
-      var open = body.style.display !== "none";
-      body.style.display = open ? "none" : "block";
-      head.className = open ? "t-head" : "t-head open";
+    return {
+      msg: m, g: g, gb: gb, body: body, liveText: liveText, text: "", reason: "",
+      filterInToolBlock: false, filterAtLineStart: true, filterCandidate: ""
     };
-    wrap.appendChild(head); wrap.appendChild(body);
-    $("msgs").appendChild(wrap);
-    toBottom();
-    return { wrap: wrap, head: head, body: body };
-  }
-  function toolItem(group, kindLabel, cmdText) {
-    var item = el("div", "t-item");
-    item.appendChild(el("div", "t-kind", kindLabel));
-    if (cmdText) { item.appendChild(el("pre", "t-cmd", cmdText)); }
-    group.body.appendChild(item);
-    return item;
-  }
-  function outBox(item, text, bad) {
-    var pre = el("pre", "t-out" + (bad ? " bad" : ""), text);
-    item.appendChild(pre);
-    return pre;
   }
   function isHtmlArtifactRequest(text) {
     if (/website|webseite|web[\s-]*page|homepage|landing[\s-]*page|web[\s-]*app/i.test(text)) {
@@ -205,8 +180,87 @@
     var mentionsHtml = /\bhtml?\b|\.html?\b/i.test(text);
     return asksForFile && mentionsHtml;
   }
+  function assistantVisibleText(text) {
+    var lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+    var visible = [];
+    var inToolBlock = false;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var trimmed = line.replace(/^\s+/, "");
+      if (inToolBlock) {
+        if (/^```+\s*$/.test(trimmed)) { inToolBlock = false; }
+        continue;
+      }
+      if (/^```tool(?:\s|$)/i.test(trimmed)) {
+        inToolBlock = true;
+        continue;
+      }
+      visible.push(line);
+    }
+    return visible.join("\n");
+  }
+  function possibleToolFencePrefix(line, closing) {
+    var trimmed = line.replace(/^\s+/, "");
+    if (trimmed.length > 32) { return false; }
+    if (closing) {
+      return /^`*$/.test(trimmed) || /^```+\s*$/.test(trimmed);
+    }
+    return "```tool".indexOf(trimmed.toLowerCase()) === 0 ||
+      (trimmed.toLowerCase().indexOf("```tool") === 0 &&
+       /^\s*$/.test(trimmed.slice(7)));
+  }
+  function appendAssistantDelta(ai, chunk) {
+    ai.text += chunk;
+    var output = "";
+    var index = 0;
+    while (index < chunk.length) {
+      if (ai.filterAtLineStart) {
+        var char = chunk.charAt(index++);
+        ai.filterCandidate += char;
+        if (char === "\n") {
+          var line = ai.filterCandidate.slice(0, -1);
+          if (ai.filterInToolBlock) {
+            if (/^\s*```+\s*$/.test(line)) { ai.filterInToolBlock = false; }
+          } else if (/^\s*```tool(?:\s|$)/i.test(line)) {
+            ai.filterInToolBlock = true;
+          } else {
+            output += ai.filterCandidate;
+          }
+          ai.filterCandidate = "";
+        } else if (!possibleToolFencePrefix(
+          ai.filterCandidate, ai.filterInToolBlock)) {
+          if (!ai.filterInToolBlock) { output += ai.filterCandidate; }
+          ai.filterCandidate = "";
+          ai.filterAtLineStart = false;
+        }
+      } else if (ai.filterInToolBlock) {
+        var toolLineEnd = chunk.indexOf("\n", index);
+        if (toolLineEnd < 0) { index = chunk.length; }
+        else { index = toolLineEnd + 1; ai.filterAtLineStart = true; }
+      } else {
+        var lineEnd = chunk.indexOf("\n", index);
+        if (lineEnd < 0) { output += chunk.slice(index); index = chunk.length; }
+        else {
+          output += chunk.slice(index, lineEnd + 1);
+          index = lineEnd + 1;
+          ai.filterAtLineStart = true;
+        }
+      }
+    }
+    if (output) { ai.liveText.appendData(output); }
+  }
   function websiteArtifactCard(artifact) {
     var card = el("section", "website-artifact-card");
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.setAttribute("aria-label", "Website-Artefakt öffnen");
+    card.onclick = function () { openWebsiteArtifact(artifact.id, "preview"); };
+    card.onkeydown = function (event) {
+      if (event.target === card && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        openWebsiteArtifact(artifact.id, "preview");
+      }
+    };
     var icon = el("span", "website-artifact-card-icon");
     icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4.5 7.7 7.5 4.4 7.5-4.4M12 12v9"/></svg>';
     var copy = el("div", "website-artifact-card-copy");
@@ -215,10 +269,16 @@
     var actions = el("div", "website-artifact-card-actions");
     var preview = el("button", "", "Vorschau");
     preview.type = "button";
-    preview.onclick = function () { openWebsiteArtifact(artifact.id, "preview"); };
+    preview.onclick = function (event) {
+      event.stopPropagation();
+      openWebsiteArtifact(artifact.id, "preview");
+    };
     var source = el("button", "", "Code");
     source.type = "button";
-    source.onclick = function () { openWebsiteArtifact(artifact.id, "code"); };
+    source.onclick = function (event) {
+      event.stopPropagation();
+      openWebsiteArtifact(artifact.id, "code");
+    };
     actions.appendChild(preview);
     actions.appendChild(source);
     card.appendChild(icon);
@@ -226,27 +286,31 @@
     card.appendChild(actions);
     return card;
   }
-  function websiteArtifactProgress() {
-    var progress = el("div", "website-artifact-progress");
-    progress.setAttribute("role", "status");
+  function websiteArtifactProgress(ai) {
+    var progress = el("button", "website-artifact-progress");
+    progress.type = "button";
+    progress.setAttribute("aria-label", "Live-Code des Website-Artefakts öffnen");
     progress.setAttribute("aria-live", "polite");
     progress.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.64 5.64l2.12 2.12m8.48 8.48 2.12 2.12m0-12.72-2.12 2.12m-8.48 8.48-2.12 2.12"/><circle cx="12" cy="12" r="4"/></svg>';
-    progress.appendChild(document.createTextNode("HTML-Datei oder Website wird erstellt. Vorschau und Code erscheinen hier nach Fertigstellung."));
+    var copy = el("span", "website-artifact-progress-copy");
+    progress.progressTitle = el("span", "website-artifact-progress-title", "Website wird erstellt");
+    progress.progressDetail = el("span", "website-artifact-progress-detail", "Klicke, um den Code live anzusehen.");
+    copy.appendChild(progress.progressTitle);
+    copy.appendChild(progress.progressDetail);
+    progress.appendChild(copy);
+    progress.onclick = function () { openLiveWebsiteArtifact(ai, "code"); };
     return progress;
   }
-  function diffBox(parent, path, lines) {
-    var d = el("div", "diff");
-    d.appendChild(el("div", "df-head", path));
-    for (var i = 0; i < lines.length; i++) {
-      var op = lines[i][0], s = lines[i][1];
-      var cls = op === "+" ? "df-add" : (op === "-" ? "df-del" : "df-ctx");
-      d.appendChild(el("div", "df-line " + cls, (op === " " ? "  " : op + " ") + s));
+  function ensureWebsiteProgress(ai) {
+    ai.websiteRequest = true;
+    if (!ai.websiteProgress) {
+      ai.websiteProgress = websiteArtifactProgress(ai);
+      ai.msg.appendChild(ai.websiteProgress);
     }
-    parent.appendChild(d);
   }
   function finalizeAI(ai) {
     ai.body.className = "";
-    ai.body.innerHTML = renderMD(ai.text);
+    ai.body.innerHTML = renderMD(assistantVisibleText(ai.text));
     bindCopies(ai.body);
     if (ai.websiteProgress && ai.websiteProgress.parentNode) {
       ai.websiteProgress.parentNode.removeChild(ai.websiteProgress);
@@ -261,8 +325,8 @@
   }
   function renderStoredAssistant(message) {
     var ai = newAI();
-    var curGroup = null;
     var events = message.events || [];
+    ai.websiteRequest = events.some(function (event) { return event.type === "artifact"; });
     if (!events.length && (message.content || message.reasoning)) {
       events = [{ type: "delta", c: message.content || "", r: message.reasoning || "" }];
     }
@@ -271,15 +335,8 @@
       if (d.type === "delta") {
         if (d.r) { ai.reason += d.r; ai.g.style.display = ""; ai.gb.textContent = ai.reason; }
         if (d.c) { ai.text += d.c; ai.liveText.appendData(d.c); }
-      } else if (d.type === "toolgroup") {
-        curGroup = newToolGroup(d.summary);
-      } else if (d.type === "tool") {
-        if (!curGroup) { curGroup = newToolGroup(d.summary || "Werkzeug"); }
-        curGroup._last = toolItem(curGroup, d.kindLabel, d.detail || null);
-      } else if (d.type === "tool_out" && curGroup && curGroup._last) {
-        outBox(curGroup._last, d.text, d.bad);
-      } else if (d.type === "tool_diff") {
-        diffBox((curGroup && curGroup._last) ? curGroup._last : ai.body, d.path, d.lines || []);
+      } else if (d.type === "toolgroup" || d.type === "tool" || d.type === "tool_out") {
+        continue;
       } else if (d.type === "artifact") {
         ai.artifact = d.artifact;
       } else if (d.type === "error") {
@@ -434,11 +491,6 @@
     addUser(text);
     var ai = newAI();
     ai.websiteRequest = isHtmlArtifactRequest(text);
-    if (ai.websiteRequest) {
-      ai.websiteProgress = websiteArtifactProgress();
-      ai.msg.appendChild(ai.websiteProgress);
-    }
-    var curGroup = null;
     state.finishStream = finish;
     xhr("POST", "/api/code/send", {
       text: text, model: state.model, effort: state.effort, mode: state.mode,
@@ -484,33 +536,52 @@
           ai.gb.scrollTop = ai.gb.scrollHeight;
         }
         if (d.c) {
-          ai.text += d.c;
-          ai.liveText.appendData(d.c);
+          appendAssistantDelta(ai, d.c);
         }
         if (nearBottom()) { toBottom(); }
         return;
       }
       if (d.type === "toolgroup") {
-        curGroup = newToolGroup(d.summary);
         return;
       }
       if (d.type === "tool") {
-        if (!curGroup) { curGroup = newToolGroup(d.summary || "Werkzeug"); }
-        curGroup._last = toolItem(curGroup, d.kindLabel, d.detail || null);
         return;
       }
       if (d.type === "tool_out") {
-        if (curGroup && curGroup._last) { outBox(curGroup._last, d.text, d.bad); toBottom(); }
         return;
       }
       if (d.type === "tool_diff") {
-        var host = (curGroup && curGroup._last) ? curGroup._last : ai.body;
-        diffBox(host, d.path, d.lines);
-        toBottom();
+        return;
+      }
+      if (d.type === "artifact_progress") {
+        ai.liveFiles = ai.liveFiles || {};
+        if (d.phase === "start") {
+          ai.liveFiles[d.path] = "";
+        } else {
+          ai.liveFiles[d.path] = (ai.liveFiles[d.path] || "") + (d.content || "");
+        }
+        if (ai.websiteRequest || /\.(?:html?|xhtml)$/i.test(d.path)) {
+          ensureWebsiteProgress(ai);
+        }
+        if (ai.websiteRequest && ai.websiteProgress) {
+          ai.websiteProgress.progressTitle.textContent = "Website wird erstellt";
+          ai.websiteProgress.progressDetail.textContent = d.path + " · Klicke, um den Code live anzusehen.";
+        }
+        updateLiveWebsiteArtifact(ai);
+        return;
+      }
+      if (d.type === "artifact_progress_error") {
+        ai.liveError = d.message || "Live-Code konnte nicht angezeigt werden.";
+        updateLiveWebsiteArtifact(ai);
         return;
       }
       if (d.type === "artifact") {
+        var liveViewOpen = state.activeWebsiteArtifact &&
+          state.activeWebsiteArtifact.live && state.activeWebsiteArtifact.ai === ai;
+        var activeTab = $("websiteCodeTab").getAttribute("aria-selected") === "true"
+          ? "code" : "preview";
         ai.artifact = d.artifact;
+        if (liveViewOpen) { openWebsiteArtifact(d.artifact.id, activeTab); }
         return;
       }
       if (d.type === "perm") {
@@ -523,6 +594,11 @@
       if (d.type === "error") {
         ai.text += (ai.text ? "\n\n" : "") + "Fehler: " + (d.message || "Fehler");
         if (ai.websiteRequest && !ai.artifact) { ai.websiteFailed = true; }
+        if (state.activeWebsiteArtifact && state.activeWebsiteArtifact.live &&
+            state.activeWebsiteArtifact.ai === ai) {
+          ai.liveError = d.message || "Die Website konnte nicht fertiggestellt werden.";
+          updateLiveWebsiteArtifact(ai);
+        }
         finish();
         return;
       }
@@ -532,6 +608,13 @@
       state.streaming = false;
       state.finishStream = null;
       if (state.es) { try { state.es.close(); } catch (e) {} state.es = null; }
+      if (state.activeWebsiteArtifact && state.activeWebsiteArtifact.live &&
+          state.activeWebsiteArtifact.ai === ai && !ai.artifact && !ai.liveError) {
+        ai.liveError = ai.websiteFailed
+          ? "Die Website wurde nicht fertiggestellt."
+          : "Es wurde keine HTML-Einstiegsdatei erstellt.";
+        updateLiveWebsiteArtifact(ai);
+      }
       finalizeAI(ai);
       setSend(false);
       setStatus("");
@@ -616,22 +699,135 @@
     $("websitePreviewPanel").hidden = !isPreview;
     $("websiteCodePanel").hidden = isPreview;
     var artifact = state.activeWebsiteArtifact;
-    if (isPreview && artifact && artifact.preview_url) {
+    if (artifact && artifact.live) {
+      updateLiveWebsiteArtifact(artifact.ai);
+    } else if (isPreview && artifact && artifact.preview_url) {
       var frame = $("websitePreviewFrame");
       var src = artifact.preview_url + "?v=" + encodeURIComponent(artifact.updated_at || "");
       if (frame.getAttribute("src") !== src) { frame.src = src; }
     }
   }
-  function renderWebsiteSource(source) {
+  function appendWebsiteCodeLine(code, lineNumber) {
+    var row = el("span", "website-code-line");
+    row.appendChild(el("span", "website-code-line-number", String(lineNumber)));
+    var content = el("span", "website-code-line-content", " ");
+    row.appendChild(content);
+    code.appendChild(row);
+    return content;
+  }
+  function resetWebsiteSource() {
     var code = $("websiteCodeSource");
     code.innerHTML = "";
-    var lines = String(source || "").replace(/\r\n?/g, "\n").split("\n");
-    for (var i = 0; i < lines.length; i++) {
-      var row = el("span", "website-code-line");
-      row.appendChild(el("span", "website-code-line-number", String(i + 1)));
-      row.appendChild(el("span", "website-code-line-content", lines[i] || " "));
-      code.appendChild(row);
+    code._livePath = null;
+    code._liveSource = "";
+    code._liveBuffer = "";
+    code._liveLine = 0;
+    code._liveLineContent = null;
+  }
+  function renderWebsiteSource(source, path) {
+    var code = $("websiteCodeSource");
+    source = String(source || "");
+    var previous = code._liveSource || "";
+    if (code._livePath !== path || source.indexOf(previous) !== 0) {
+      code.innerHTML = "";
+      code._livePath = path;
+      code._liveSource = "";
+      code._liveBuffer = "";
+      code._liveLine = 1;
+      code._liveLineContent = appendWebsiteCodeLine(code, code._liveLine);
     }
+    var appended = source.slice(code._liveSource.length).replace(/\r\n?/g, "\n");
+    code._liveSource = source;
+    var buffer = code._liveBuffer + appended;
+    var newline = buffer.indexOf("\n");
+    while (newline >= 0) {
+      code._liveBuffer = buffer.slice(0, newline);
+      code._liveLineContent.textContent = code._liveBuffer || " ";
+      buffer = buffer.slice(newline + 1);
+      code._liveLine++;
+      code._liveLineContent = appendWebsiteCodeLine(code, code._liveLine);
+      newline = buffer.indexOf("\n");
+    }
+    code._liveBuffer = buffer;
+    code._liveLineContent.textContent = buffer || " ";
+  }
+  function livePreviewHtml(source) {
+    var policy = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data: blob: https:; style-src \'unsafe-inline\' https:; font-src data: https:; script-src \'unsafe-inline\' https:; connect-src \'none\'; form-action \'none\'; object-src \'none\'; base-uri \'none\'">';
+    var head = /<head\b[^>]*>/i.exec(source);
+    if (head) {
+      return source.slice(0, head.index + head[0].length) + policy +
+        source.slice(head.index + head[0].length);
+    }
+    var html = /<html\b[^>]*>/i.exec(source);
+    if (html) {
+      return source.slice(0, html.index + html[0].length) +
+        "<head>" + policy + "</head>" +
+        source.slice(html.index + html[0].length);
+    }
+    return "<!doctype html><html><head>" + policy + "</head><body>" + source + "</body></html>";
+  }
+  function updateLiveWebsiteArtifact(ai) {
+    var active = state.activeWebsiteArtifact;
+    if (!active || !active.live || active.ai !== ai) { return; }
+    var paths = Object.keys(ai.liveFiles || {});
+    paths.sort(function (a, b) {
+      var aHtml = /\.(?:html?|xhtml)$/i.test(a) ? 0 : 1;
+      var bHtml = /\.(?:html?|xhtml)$/i.test(b) ? 0 : 1;
+      return aHtml - bHtml || a.localeCompare(b);
+    });
+    if (paths.indexOf(active.path) < 0) { active.path = paths[0] || ""; }
+    $("websiteArtifactTitle").textContent = ai.artifact
+      ? (ai.artifact.title || "Website")
+      : (active.path || "Website wird erstellt");
+    $("websiteCodeFiles").innerHTML = "";
+    for (var i = 0; i < paths.length; i++) {
+      (function (path) {
+        var button = el("button", "", path);
+        button.type = "button";
+        button.setAttribute("role", "tab");
+        button.setAttribute("aria-selected", path === active.path ? "true" : "false");
+        button.onclick = function () {
+          active.path = path;
+          updateLiveWebsiteArtifact(ai);
+        };
+        $("websiteCodeFiles").appendChild(button);
+      })(paths[i]);
+    }
+    if (ai.liveError) {
+      $("websiteArtifactStatus").textContent = ai.liveError;
+    } else if (ai.artifact) {
+      $("websiteArtifactStatus").textContent = "Artefakt fertiggestellt.";
+    } else {
+      $("websiteArtifactStatus").textContent = paths.length
+        ? "Dateien werden im Chat-Arbeitsbereich erstellt …"
+        : "HTML-Datei oder Website wird erstellt …";
+    }
+    var hasSelected = active.path &&
+      Object.prototype.hasOwnProperty.call(ai.liveFiles || {}, active.path);
+    var selected = hasSelected ? ai.liveFiles[active.path] : null;
+    if (!$("websiteCodePanel").hidden && hasSelected) {
+      renderWebsiteSource(selected, active.path);
+    }
+    if (!$("websitePreviewPanel").hidden) {
+      var previewPath = "";
+      for (var j = 0; j < paths.length; j++) {
+        if (/\.(?:html?|xhtml)$/i.test(paths[j])) { previewPath = paths[j]; break; }
+      }
+      $("websitePreviewFrame").srcdoc = previewPath
+        ? livePreviewHtml(ai.liveFiles[previewPath])
+        : "";
+    }
+  }
+  function openLiveWebsiteArtifact(ai, tab) {
+    state.artifactRequestSeq++;
+    state.activeWebsiteArtifact = { live: true, ai: ai, path: "" };
+    $("websiteArtifactModal").hidden = false;
+    $("websitePreviewFrame").src = "about:blank";
+    $("websitePreviewFrame").srcdoc = "";
+    $("websiteCodeFiles").innerHTML = "";
+    resetWebsiteSource();
+    setWebsiteArtifactTab(tab || "code");
+    updateLiveWebsiteArtifact(ai);
   }
   function openWebsiteArtifact(artifactId, tab) {
     var modal = $("websiteArtifactModal");
@@ -642,7 +838,7 @@
     $("websiteArtifactStatus").textContent = "Website-Dateien werden geladen …";
     $("websitePreviewFrame").src = "about:blank";
     $("websiteCodeFiles").innerHTML = "";
-    $("websiteCodeSource").textContent = "";
+    resetWebsiteSource();
     setWebsiteArtifactTab(tab || "preview");
     xhr("GET", "/api/code/artifacts/" + encodeURIComponent(artifactId), null, function (err, data) {
       if (sequence !== state.artifactRequestSeq || modal.hidden) { return; }
@@ -669,10 +865,10 @@
               for (var j = 0; j < buttons.length; j++) {
                 buttons[j].setAttribute("aria-selected", buttons[j] === button ? "true" : "false");
               }
-              renderWebsiteSource(file.content);
+              renderWebsiteSource(file.content, "artifact:" + file.path);
             };
             $("websiteCodeFiles").appendChild(button);
-            if (index === 0) { renderWebsiteSource(file.content); }
+            if (index === 0) { renderWebsiteSource(file.content, "artifact:" + file.path); }
           })(files[i], i);
         }
       }

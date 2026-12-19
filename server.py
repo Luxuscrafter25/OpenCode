@@ -4751,7 +4751,51 @@ def code_make_diff(old, new, label):
     return {"path": label, "lines": lines[:400]}
 
 
-def code_run_tool(call, workspace=None):
+def code_write_source_file(path, content, relative, progress=None):
+    source_file = os.path.splitext(relative)[1].lower() in CODE_ARTIFACT_SOURCE_EXTENSIONS
+    if not source_file:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+        return
+    if progress is None:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(content)
+        return
+    within_live_limit = len(content.encode("utf-8")) <= 2 * 1024 * 1024
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        progress({
+            "type": "artifact_progress",
+            "phase": "start",
+            "path": relative,
+            "content": "",
+        })
+        offset = 0
+        while offset < len(content):
+            end = min(offset + 1024, len(content))
+            if end < len(content) and content[end - 1] == "\r" and content[end] == "\n":
+                end -= 1
+            chunk = content[offset:end]
+            f.write(chunk)
+            f.flush()
+            if within_live_limit:
+                progress({
+                    "type": "artifact_progress",
+                    "phase": "append",
+                    "path": relative,
+                    "content": chunk,
+                })
+            offset = end
+    if not within_live_limit:
+        progress({
+            "type": "artifact_progress_error",
+            "message": "Live-Codeansicht ist auf 2 MB pro Datei begrenzt.",
+        })
+
+
+def code_run_tool(call, workspace=None, progress=None):
     workspace = os.path.realpath(workspace or code_dir())
     kind = call.get("tool", "")
     if kind == "bash":
@@ -4793,10 +4837,8 @@ def code_run_tool(call, workspace=None):
         if existed:
             with open(p, "r", encoding="utf-8", errors="replace") as f:
                 old = f.read()
-        os.makedirs(os.path.dirname(p) or workspace, exist_ok=True)
-        with open(p, "w", encoding="utf-8") as f:
-            f.write(content)
         relative = os.path.relpath(p, workspace).replace(os.sep, "/")
+        code_write_source_file(p, content, relative, progress)
         _console_log(
             "FILE", "updated" if existed else "created", path=relative,
             bytes=len(content.encode("utf-8")), source="code",
@@ -4819,9 +4861,8 @@ def code_run_tool(call, workspace=None):
         if matches > 1:
             return {"ok": False, "out": "Zu ersetzender Text ist nicht eindeutig. Bitte mehr Kontext angeben."}
         new = old.replace(oldpart, newpart, 1)
-        with open(p, "w", encoding="utf-8") as f:
-            f.write(new)
         relative = os.path.relpath(p, workspace).replace(os.sep, "/")
+        code_write_source_file(p, new, relative, progress)
         _console_log(
             "FILE", "updated", path=relative, bytes=len(new.encode("utf-8")),
             source="code",
@@ -4867,6 +4908,237 @@ def code_group_summary(calls):
     return ", ".join(parts) if parts else "Werkzeuge"
 
 
+class CodeArtifactTokenStreamer:
+    def __init__(self, write, sess):
+        self.write = write
+        self.sess = sess
+        self.enabled = sess.get("mode") == "accept"
+        self.outside_line = ""
+        self.in_tool = False
+        self.at_line_start = True
+        self.line_candidate = ""
+        self.header = ""
+        self.ignored = False
+        self.started = False
+        self.content_started = False
+        self.content_finished = False
+        self.raw_path = ""
+        self.relative_path = ""
+        self.content_escape = False
+        self.unicode_digits = None
+        self.pending_high_surrogate = None
+        self.content_hash = hashlib.sha256()
+        self.content_bytes = 0
+        self.limit_reported = False
+        self.output_buffer = []
+
+    def feed(self, fragment):
+        if not self.enabled:
+            return
+        self.output_buffer = []
+        for char in fragment:
+            if not self.in_tool:
+                self.outside_line += char
+                if char == "\n":
+                    line = self.outside_line.rstrip("\r\n")
+                    if re.fullmatch(r"[ \t]*```tool[ \t]*", line, re.IGNORECASE):
+                        self._begin_block()
+                    self.outside_line = ""
+                elif len(self.outside_line) > 512:
+                    self.outside_line = ""
+                continue
+            self._feed_block_char(char)
+        self._flush_output()
+
+    def _begin_block(self):
+        self.in_tool = True
+        self.at_line_start = True
+        self.line_candidate = ""
+        self.header = ""
+        self.ignored = False
+        self.started = False
+        self.content_started = False
+        self.content_finished = False
+        self.raw_path = ""
+        self.relative_path = ""
+        self.content_escape = False
+        self.unicode_digits = None
+        self.pending_high_surrogate = None
+        self.content_hash = hashlib.sha256()
+        self.content_bytes = 0
+        self.limit_reported = False
+
+    def _feed_block_char(self, char):
+        if not self.at_line_start:
+            if char == "\n":
+                self._consume_json_char(char)
+                self.at_line_start = True
+            else:
+                self._consume_json_char(char)
+            return
+
+        self.line_candidate += char
+        if char == "\n":
+            line = self.line_candidate[:-1].rstrip("\r")
+            if re.fullmatch(r"[ \t]*```+[ \t]*", line):
+                self.in_tool = False
+                self.line_candidate = ""
+                self.outside_line = ""
+                return
+            for candidate_char in self.line_candidate:
+                self._consume_json_char(candidate_char)
+            self.line_candidate = ""
+            return
+
+        trimmed = self.line_candidate.lstrip(" \t")
+        if trimmed and not re.fullmatch(r"`+[ \t\r]*", trimmed):
+            candidate = self.line_candidate
+            self.line_candidate = ""
+            self.at_line_start = False
+            for candidate_char in candidate:
+                self._consume_json_char(candidate_char)
+
+    def _consume_json_char(self, char):
+        if self.ignored:
+            return
+        if self.content_started:
+            if not self.content_finished:
+                self._consume_content_char(char)
+            return
+
+        self.header += char
+        if len(self.header) > 16384:
+            self.ignored = True
+            return
+        self._inspect_header()
+
+    def _inspect_header(self):
+        if not self.started:
+            tool_match = re.search(
+                r'"tool"\s*:\s*"((?:\\.|[^"\\])*)"', self.header)
+            if tool_match:
+                try:
+                    tool = json.loads('"' + tool_match.group(1) + '"')
+                except (TypeError, ValueError):
+                    return
+                if tool != "write":
+                    self.ignored = True
+                    return
+                path_match = re.search(
+                    r'"path"\s*:\s*"((?:\\.|[^"\\])*)"', self.header)
+                if not path_match:
+                    return
+                try:
+                    self.raw_path = json.loads('"' + path_match.group(1) + '"')
+                except (TypeError, ValueError):
+                    self.ignored = True
+                    return
+                full_path = code_safe_path(
+                    self.raw_path, self.sess.get("workspace"))
+                if (not full_path or
+                        os.path.splitext(self.raw_path)[1].lower()
+                        not in CODE_ARTIFACT_SOURCE_EXTENSIONS):
+                    self.ignored = True
+                    return
+                relative = os.path.relpath(
+                    full_path, self.sess["workspace"]).replace(os.sep, "/")
+                self.relative_path = relative
+                self.started = True
+                self.write({
+                    "type": "artifact_progress",
+                    "phase": "start",
+                    "path": relative,
+                    "content": "",
+                })
+
+        if self.started:
+            content_match = re.search(r'"content"\s*:\s*"', self.header)
+            if content_match:
+                self.content_started = True
+                content_fragment = self.header[content_match.end():]
+                self.header = ""
+                self._consume_content_fragment(content_fragment)
+
+    def _consume_content_fragment(self, fragment):
+        for char in fragment:
+            self._consume_content_char(char)
+
+    def _consume_content_char(self, char):
+        if self.unicode_digits is not None:
+            if char in "0123456789abcdefABCDEF":
+                self.unicode_digits += char
+                if len(self.unicode_digits) == 4:
+                    self._append_decoded_char(chr(int(self.unicode_digits, 16)))
+                    self.unicode_digits = None
+            else:
+                self._append_decoded_char("\ufffd")
+                self.unicode_digits = None
+                self._consume_content_char(char)
+            return
+        if self.content_escape:
+            self.content_escape = False
+            if char == "u":
+                self.unicode_digits = ""
+            else:
+                escapes = {
+                    '"': '"', "\\": "\\", "/": "/", "b": "\b",
+                    "f": "\f", "n": "\n", "r": "\r", "t": "\t",
+                }
+                self._append_decoded_char(escapes.get(char, "\ufffd"))
+            return
+        if char == "\\":
+            self.content_escape = True
+        elif char == '"':
+            if self.pending_high_surrogate is not None:
+                self.output_buffer.append("\ufffd")
+                self.pending_high_surrogate = None
+            self._flush_output()
+            self.content_finished = True
+            hashes = self.sess.setdefault("_live_token_content_hashes", {})
+            hashes[self.raw_path] = self.content_hash.hexdigest()
+        else:
+            self._append_decoded_char(char)
+
+    def _append_decoded_char(self, char):
+        value = ord(char)
+        if self.pending_high_surrogate is not None:
+            high = ord(self.pending_high_surrogate)
+            if 0xDC00 <= value <= 0xDFFF:
+                self.output_buffer.append(chr(
+                    0x10000 + ((high - 0xD800) << 10) + value - 0xDC00))
+                self.pending_high_surrogate = None
+                return
+            self.output_buffer.append("\ufffd")
+            self.pending_high_surrogate = None
+        if 0xD800 <= value <= 0xDBFF:
+            self.pending_high_surrogate = char
+        elif 0xDC00 <= value <= 0xDFFF:
+            self.output_buffer.append("\ufffd")
+        else:
+            self.output_buffer.append(char)
+
+    def _flush_output(self):
+        if not self.output_buffer:
+            return
+        content = "".join(self.output_buffer)
+        self.output_buffer = []
+        self.content_hash.update(content.encode("utf-8"))
+        self.content_bytes += len(content.encode("utf-8"))
+        if self.content_bytes <= 2 * 1024 * 1024:
+            self.write({
+                "type": "artifact_progress",
+                "phase": "append",
+                "path": self.relative_path,
+                "content": content,
+            })
+        elif not self.limit_reported:
+            self.limit_reported = True
+            self.write({
+                "type": "artifact_progress_error",
+                "message": "Live-Codeansicht ist auf 2 MB pro Datei begrenzt.",
+            })
+
+
 def code_call_model(payload, key, write, sess):
     strips = 0
     retries = 0
@@ -4906,6 +5178,7 @@ def code_call_model(payload, key, write, sess):
             write({"type": "error", "message": "NVIDIA-API nicht erreichbar: %s" % e})
             return None
         text = []
+        token_streamer = CodeArtifactTokenStreamer(write, sess)
         try:
             for raw in resp:
                 if sess["stop"]:
@@ -4932,6 +5205,7 @@ def code_call_model(payload, key, write, sess):
                     r = ""
                 if c:
                     text.append(c)
+                    token_streamer.feed(c)
                 if c or r:
                     write({"type": "delta", "r": r, "c": c})
         except Exception:
@@ -4958,6 +5232,7 @@ def code_agent_loop(sess, write):
             break
         payload = dict(base)
         payload["messages"] = list(sess["hist"])
+        sess["_live_token_content_hashes"] = {}
         text = code_call_model(payload, key, write, sess)
         if text is None:
             return
@@ -5001,7 +5276,15 @@ def code_agent_loop(sess, write):
                     write({"type": "tool_out", "text": "Vom Nutzer abgelehnt.", "bad": True})
                     results.append("Werkzeug " + kl + ": ABGELEHNT vom Nutzer.")
                     continue
-            res = code_run_tool(call, sess["workspace"])
+            progress = write
+            if call.get("tool") == "write":
+                raw_path = str(call.get("path", ""))
+                live_hash = sess["_live_token_content_hashes"].get(raw_path)
+                content = str(call.get("content", ""))
+                if (live_hash is not None and
+                        live_hash == hashlib.sha256(content.encode("utf-8")).hexdigest()):
+                    progress = None
+            res = code_run_tool(call, sess["workspace"], progress=progress)
             write({"type": "tool_out", "text": res["out"], "bad": not res["ok"]})
             if res["ok"] and res.get("path"):
                 sess.setdefault("changed_files", []).append(res["path"])
@@ -7345,7 +7628,9 @@ class CodeHandler(BaseHTTPRequestHandler):
                     if obj.get("type") == "delta":
                         sess["assistant_text"] += obj.get("c", "")
                         sess["assistant_reasoning"] += obj.get("r", "")
-                    if obj.get("type") not in ("status", "perm", "done"):
+                    if obj.get("type") not in (
+                            "status", "perm", "done", "artifact_progress",
+                            "artifact_progress_error"):
                         sess["ui_events"].append(dict(obj))
                     if obj.get("type") == "done":
                         code_save_assistant_turn(sess)
