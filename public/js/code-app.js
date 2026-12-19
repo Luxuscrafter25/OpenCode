@@ -197,8 +197,13 @@
     item.appendChild(pre);
     return pre;
   }
-  function isWebsiteRequest(text) {
-    return /website|webseite|web[\s-]*page|homepage|landing[\s-]*page|web[\s-]*app/i.test(text);
+  function isHtmlArtifactRequest(text) {
+    if (/website|webseite|web[\s-]*page|homepage|landing[\s-]*page|web[\s-]*app/i.test(text)) {
+      return true;
+    }
+    var asksForFile = /creat|generat|writ|build|make|add|erstel|erzeug|schreib|baue|mach|anleg|bearbeit|editier|hinzufüg|update/i.test(text);
+    var mentionsHtml = /\bhtml?\b|\.html?\b/i.test(text);
+    return asksForFile && mentionsHtml;
   }
   function websiteArtifactCard(artifact) {
     var card = el("section", "website-artifact-card");
@@ -226,7 +231,7 @@
     progress.setAttribute("role", "status");
     progress.setAttribute("aria-live", "polite");
     progress.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.64 5.64l2.12 2.12m8.48 8.48 2.12 2.12m0-12.72-2.12 2.12m-8.48 8.48-2.12 2.12"/><circle cx="12" cy="12" r="4"/></svg>';
-    progress.appendChild(document.createTextNode("Website wird erstellt. Vorschau und Code erscheinen hier nach Fertigstellung."));
+    progress.appendChild(document.createTextNode("HTML-Datei oder Website wird erstellt. Vorschau und Code erscheinen hier nach Fertigstellung."));
     return progress;
   }
   function diffBox(parent, path, lines) {
@@ -426,7 +431,7 @@
     setSend(true);
     addUser(text);
     var ai = newAI();
-    ai.websiteRequest = isWebsiteRequest(text);
+    ai.websiteRequest = isHtmlArtifactRequest(text);
     if (ai.websiteRequest) {
       ai.websiteProgress = websiteArtifactProgress();
       ai.msg.appendChild(ai.websiteProgress);

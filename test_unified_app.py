@@ -396,9 +396,12 @@ class UnifiedAppRoutingTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"/api/code/artifacts", script)
         self.assertIn(b"Vorschau", script)
+        self.assertIn(b"isHtmlArtifactRequest", script)
+        self.assertIn(b"HTML-Datei oder Website", script)
         self.assertIn("Bei Website-Aufgaben", server.CODE_SYSTEM_TPL)
+        self.assertIn("erstelle ein vollständiges, gültiges HTML-Dokument", server.CODE_SYSTEM_TPL)
 
-    def test_code_agent_emits_saved_artifact_after_writing_website_entry_file(self):
+    def test_code_agent_emits_previewable_artifact_after_writing_html_file(self):
         with tempfile.TemporaryDirectory() as directory:
             workspace = os.path.join(directory, "workspace")
             os.makedirs(workspace)
@@ -409,7 +412,7 @@ class UnifiedAppRoutingTests(unittest.TestCase):
             ):
                 server.init_code_db()
                 chat_id, history = server.code_start_chat(
-                    "Create a website", "test-model", "medium", "accept", user_id=7)
+                    "Create an HTML file", "test-model", "medium", "accept", user_id=7)
                 tool_text = "```tool\n%s\n```" % json.dumps({
                     "tool": "write",
                     "path": "site/index.html",
