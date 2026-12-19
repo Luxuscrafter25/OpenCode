@@ -82,7 +82,7 @@ header .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
 #emptyState p{font-size:14px;margin:0}
 .msg{max-width:88%;padding:11px 15px;border-radius:17px;line-height:1.6;word-wrap:break-word;overflow-wrap:anywhere}
 .msg.user{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:5px;white-space:pre-wrap}
-.msg.assistant{align-self:flex-start;background:var(--card);border:1px solid var(--border);border-bottom-left-radius:5px}
+.msg.assistant{align-self:flex-start;max-width:100%;padding:0;border:0;border-radius:0;background:transparent}
 .msg.assistant pre{background:var(--bg2);padding:10px;border-radius:8px;overflow-x:auto;font-size:13px}
 .msg.assistant code{background:var(--bg2);padding:2px 5px;border-radius:4px;font-size:.9em}
 .msg.assistant table{border-collapse:collapse;margin:8px 0;width:100%}

@@ -5142,13 +5142,6 @@ class ChatHandler(BaseHTTPRequestHandler):
                 if not u:
                     self._send_json(401, {"error": "Nicht angemeldet."})
                     return
-                if path.startswith("/api/user/"):
-                    feature = user_feature_post(u["id"], path, self._read_json() or {})
-                    if feature:
-                        self._send_json(feature[0], feature[1])
-                    else:
-                        self._send_json(404, {"error": "Unbekannter Endpunkt."})
-                    return
                 conn = db()
                 try:
                     rows = conn.execute(
@@ -5313,6 +5306,13 @@ class ChatHandler(BaseHTTPRequestHandler):
             u = self._user()
             if not u:
                 self._send_json(401, {"error": "Nicht angemeldet."})
+                return
+            if path.startswith("/api/user/"):
+                feature = user_feature_post(u["id"], path, self._read_json() or {})
+                if feature:
+                    self._send_json(feature[0], feature[1])
+                else:
+                    self._send_json(404, {"error": "Unbekannter Endpunkt."})
                 return
             dictation_path = (
                 path == "/api/lern/dictation/start"

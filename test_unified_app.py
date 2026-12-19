@@ -105,6 +105,34 @@ class UnifiedAppRoutingTests(unittest.TestCase):
                 self.assertEqual(status, 400)
                 self.assertIn("2.000", result["error"])
 
+    def test_profile_post_route_reaches_the_profile_handler(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.object(
+                server, "DB_PATH", os.path.join(directory, "chat.db")
+            ):
+                server.init_db()
+                origin = "http://127.0.0.1:%d" % self.port
+                with mock.patch.object(
+                    server, "user_for_token", return_value={"id": 7, "username": "test"}
+                ):
+                    status, _, body = self.request(
+                        "POST",
+                        "/api/user/profile",
+                        body={
+                            "display_name": "Alex",
+                            "memory_text": "",
+                            "response_instructions": "Antworte klar und knapp.",
+                            "personalization_enabled": False,
+                        },
+                        headers={
+                            "Origin": origin,
+                            "Cookie": "pi_chat_session=test-token",
+                        },
+                    )
+                self.assertEqual(status, 200)
+                profile = json.loads(body.decode("utf-8"))["profile"]
+                self.assertEqual(profile["response_instructions"], "Antworte klar und knapp.")
+
     def test_three_application_pages_are_served_on_one_listener(self):
         expected = (
             ("/", b"<title>OpenChat</title>"),
