@@ -45,6 +45,8 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, urlencode, unquote, quote
 from html import unescape as _html_unescape
+from openchat_services import artifact_service
+from openchat_agent.runtime import run_agent
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
@@ -81,6 +83,7 @@ UI_MANAGE_SCRIPT_PATH = os.path.join(BASE_DIR, "manage.js")
 ZIP_PATH = os.path.join(BASE_DIR, "pi-chat.zip")
 CACHE_PATH = os.path.join(BASE_DIR, "models_cache.json")
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
+ARTIFACT_DIR = os.path.join(BASE_DIR, "artifacts")
 SEARCH_LOG_PATH = os.path.join(BASE_DIR, "suche.log")
 NVIDIA_BASE = "https://integrate.api.nvidia.com/v1"
 NVIDIA_ASR_HOST = "grpc.nvcf.nvidia.com:443"
@@ -98,7 +101,7 @@ PBKDF2_ITER = 200000
 MODEL_CACHE_TTL = 12 * 3600
 CODE_MAX_ROUNDS = 10
 CODE_SEARCH_MAX_OUTPUT = 6000
-CHAT_JSON_MAX_BYTES = 24 * 1024 * 1024
+CHAT_JSON_MAX_BYTES = 120 * 1024 * 1024
 CHAT_MAX_IMAGE_BYTES = 16 * 1024 * 1024
 CHAT_EXPORT_MAX_CHARS = 1024 * 1024
 LEARN_ATTACHMENT_MAX_CHARS = 100_000
@@ -2770,8 +2773,30 @@ def init_db():
             created_at REAL NOT NULL,
             UNIQUE(user_id,surface,message_id,kind,url));
         CREATE INDEX IF NOT EXISTS idx_user_artifacts_owner ON user_artifacts(user_id,created_at DESC);
+        CREATE TABLE IF NOT EXISTS agent_runs(
+            id TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            chat_id TEXT NOT NULL DEFAULT '',
+            state TEXT NOT NULL,
+            task TEXT NOT NULL,
+            plan TEXT NOT NULL DEFAULT '',
+            result TEXT NOT NULL DEFAULT '',
+            tool_log TEXT NOT NULL DEFAULT '[]',
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS agent_tool_logs(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL,
+            tool_name TEXT NOT NULL,
+            arguments TEXT NOT NULL,
+            result TEXT NOT NULL,
+            created_at REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_agent_runs_owner ON agent_runs(user_id,updated_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_agent_tool_logs_run ON agent_tool_logs(run_id,created_at);
         """)
         conn.commit()
+        artifact_service.init_schema(DB_PATH)
+        os.makedirs(ARTIFACT_DIR, exist_ok=True)
         profile_columns = {row["name"] for row in conn.execute("PRAGMA table_info(user_profiles)")}
         if "memory_text" not in profile_columns:
             conn.execute("ALTER TABLE user_profiles ADD COLUMN memory_text TEXT NOT NULL DEFAULT ''")
@@ -3826,6 +3851,64 @@ def _apply_groups(models, verified_ids):
     return default
 
 
+def validate_chat_documents(documents):
+    if documents is None:
+        return [], []
+    if not isinstance(documents, list):
+        raise ValueError("Dateien müssen als Liste übermittelt werden.")
+    text_parts = []
+    image_parts = []
+    errors = []
+    allowed = {
+        ".pdf": "application/pdf",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        ".txt": "text/plain",
+        ".md": "text/markdown",
+        ".csv": "text/csv",
+        ".json": "application/json",
+    }
+    total_text = 0
+    total_images = 0
+    for index, document in enumerate(documents):
+        if not isinstance(document, dict):
+            raise ValueError("Datei %d ist ungültig." % (index + 1))
+        name = re.split(r"[/\\\\]", str(document.get("name") or "Datei"))[-1].replace("\x00", "")[:255]
+        extension = os.path.splitext(name)[1].lower()
+        data_url = str(document.get("data") or "")
+        mime = str(document.get("mime") or "")
+        prefix = "data:" + mime + ";base64,"
+        if not name or extension not in allowed or not data_url.startswith(prefix):
+            raise ValueError("%s hat ein nicht unterstütztes Dateiformat." % (name or "Datei"))
+        encoded = data_url[len(prefix):]
+        if len(encoded) > (50 * 1024 * 1024 * 4 // 3) + 4:
+            raise ValueError("Eine Datei darf höchstens 50 MB groß sein.")
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (ValueError, TypeError):
+            raise ValueError("%s enthält ungültige Datei daten." % name)
+        if len(raw) > 50 * 1024 * 1024:
+            raise ValueError("%s ist größer als 50 MB." % name)
+        text, error = _read_learning_document(name, raw)
+        if error:
+            errors.append("%s: %s" % (name, error))
+            continue
+        if not text.strip():
+            errors.append("%s: Die Datei enthält keinen auslesbaren Text." % name)
+            continue
+        available = LEARN_ATTACHMENT_MAX_CHARS - total_text
+        if available <= 0:
+            errors.append("Weitere Dateiinhalte wurden wegen der Größenbegrenzung ausgelassen.")
+            break
+        excerpt = text[:available]
+        if len(text) > available:
+            errors.append("%s: Inhalt wurde bei 100.000 Zeichen gekürzt." % name)
+        text_parts.append("### Datei: %s\n%s" % (name, excerpt))
+        total_text += len(excerpt)
+    return "\n\n".join(text_parts), errors
+
+
 def validate_chat_images(images):
     if images is None:
         return []
@@ -4550,6 +4633,168 @@ def build_payload(ctx):
 
 def run_stream(ctx, write):
     key = get_key()
+    if ctx.get("agent_mode"):
+        write({"type": "agent_state", "state": "RECEIVED"})
+        write({"type": "agent_status", "text": "Aufgabe wurde vom Agenten empfangen."})
+        run_id = secrets.token_hex(16)
+        now = time.time()
+        conn = db()
+        try:
+            with conn:
+                conn.execute(
+                    "INSERT INTO agent_runs(id,user_id,chat_id,state,task,plan,result,tool_log,created_at,updated_at)"
+                    " VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    (run_id, ctx["user_id"], str(ctx.get("chat_id") or ""), "RECEIVED",
+                     str(ctx.get("research_question") or ""), "", "", "[]", now, now),
+                )
+        finally:
+            conn.close()
+
+        def agent_tool_executor(name, arguments):
+            result = None
+            if name == "web_search":
+                query = str(arguments.get("query") or "").strip()
+                if not query:
+                    result = {"ok": False, "error": "Suchanfrage fehlt."}
+                    return result
+                results = search_web(query)
+                result = {"ok": True, "results": results[:8]}
+            elif name == "open_webpage":
+                url = str(arguments.get("url") or "")
+                page = read_webpage(url)
+                result = {"ok": bool(page), "page": page}
+            elif name == "list_artifacts":
+                result = {
+                    "ok": True,
+                    "artifacts": artifact_service.list_artifacts(
+                        DB_PATH, ctx["user_id"],
+                        str(arguments.get("type") or "").strip() or None,
+                        str(arguments.get("query") or "").strip() or None),
+                }
+            elif name == "get_artifact":
+                artifact = artifact_service.get_artifact(
+                    DB_PATH, ctx["user_id"],
+                    str(arguments.get("artifact_id") or "").strip())
+                result = {"ok": bool(artifact), "artifact": artifact}
+            elif name == "create_artifact":
+                if arguments.get("confirmed") is not True:
+                    result = {"ok": False,
+                              "error": "Schreibaktion erfordert bestätigte Berechtigung (confirmed=true)."}
+                else:
+                    try:
+                        artifact = artifact_service.create_artifact(
+                            DB_PATH, ARTIFACT_DIR, ctx["user_id"],
+                            str(ctx.get("chat_id") or ""),
+                            str(arguments.get("title") or ""),
+                            str(arguments.get("type") or ""),
+                            arguments.get("files"),
+                            {"entry": str(arguments.get("files")[0].get("path"))
+                                     if arguments.get("files") else "index.html"},
+                            "Durch Agent-Modus erstellt",
+                        )
+                        result = {"ok": True, "artifact": artifact}
+                    except ValueError as error:
+                        result = {"ok": False, "error": str(error)}
+            elif name == "update_artifact":
+                if arguments.get("confirmed") is not True:
+                    result = {"ok": False,
+                              "error": "Schreibaktion erfordert bestätigte Berechtigung (confirmed=true)."}
+                else:
+                    try:
+                        artifact = artifact_service.update_artifact(
+                            DB_PATH, ARTIFACT_DIR, ctx["user_id"],
+                            str(arguments.get("artifact_id") or ""),
+                            arguments.get("files"), None, None,
+                            str(arguments.get("summary") or "Durch Agent-Modus aktualisiert"),
+                        )
+                        result = {"ok": bool(artifact), "artifact": artifact}
+                        if not artifact:
+                            result = {"ok": False, "error": "Artefakt nicht gefunden."}
+                    except ValueError as error:
+                        result = {"ok": False, "error": str(error)}
+            else:
+                chat_id = str(ctx.get("chat_id") or "")
+                if name == "inspect_workspace":
+                    if not re.fullmatch(r"\d+", chat_id):
+                        result = {"ok": False, "error": "Kein Code-Workspace für diesen Chat."}
+                    elif not os.path.isdir(code_workspace_for_chat(chat_id)):
+                        result = {"ok": False, "error": "Workspace existiert nicht."}
+                    else:
+                        workspace = code_workspace_for_chat(chat_id)
+                        files = []
+                        for current, dirs, names in os.walk(workspace, followlinks=False):
+                            dirs[:] = sorted(name for name in dirs
+                                             if name not in CODE_ARTIFACT_IGNORED_DIRS)
+                            for filename in sorted(names):
+                                full = os.path.join(current, filename)
+                                if os.path.islink(full):
+                                    continue
+                                files.append(os.path.relpath(full, workspace).replace(os.sep, "/"))
+                                if len(files) >= 200:
+                                    break
+                            if len(files) >= 200:
+                                break
+                        result = {"ok": True, "files": files}
+                elif name == "read_workspace_file":
+                    if not re.fullmatch(r"\d+", chat_id):
+                        result = {"ok": False, "error": "Kein Code-Workspace für diesen Chat."}
+                    else:
+                        workspace = code_workspace_for_chat(chat_id)
+                        relative = str(arguments.get("path") or "").replace("\\", "/").strip()
+                        if not relative or relative.startswith("/") or ".." in relative.split("/"):
+                            result = {"ok": False, "error": "Unsicherer Workspace-Pfad."}
+                        else:
+                            full = os.path.realpath(os.path.join(workspace, *relative.split("/")))
+                            if os.path.commonpath((os.path.realpath(workspace), full)) != os.path.realpath(workspace):
+                                result = {"ok": False, "error": "Pfad außerhalb des Workspace."}
+                            elif not os.path.isfile(full) or os.path.getsize(full) > 2 * 1024 * 1024:
+                                result = {"ok": False, "error": "Datei nicht lesbar oder zu groß."}
+                            else:
+                                try:
+                                    with open(full, "r", encoding="utf-8") as source:
+                                        result = {"ok": True, "path": relative, "content": source.read()}
+                                except UnicodeDecodeError:
+                                    result = {"ok": False, "error": "Datei ist keine UTF-8-Textdatei."}
+                else:
+                    result = {"ok": False, "error": "Tool nicht verfügbar."}
+            conn = db()
+            try:
+                with conn:
+                    conn.execute(
+                        "INSERT INTO agent_tool_logs(run_id,tool_name,arguments,result,created_at)"
+                        " VALUES(?,?,?,?,?)",
+                        (run_id, name, json.dumps(arguments, ensure_ascii=False)[:10000],
+                         json.dumps(result, ensure_ascii=False)[:50000], time.time()),
+                    )
+                    conn.execute(
+                        "UPDATE agent_runs SET state='EXECUTING',tool_log=?,updated_at=? WHERE id=?",
+                        (json.dumps([{"tool": name, "ok": result.get("ok", False)}],
+                                    ensure_ascii=False), time.time(), run_id),
+                    )
+            finally:
+                conn.close()
+            return result
+
+        try:
+            final_state = run_agent(
+                NVIDIA_BASE, key, ctx["model"], ctx["history"],
+                str(ctx.get("research_question") or ""), agent_tool_executor,
+                write, max_rounds=6,
+            )
+        except Exception as error:
+            final_state = "FAILED"
+            write({"type": "error", "message": "Agent konnte nicht ausgeführt werden: %s" % error})
+            write({"type": "agent_state", "state": "FAILED"})
+        conn = db()
+        try:
+            with conn:
+                conn.execute(
+                    "UPDATE agent_runs SET state=?,updated_at=? WHERE id=?",
+                    (final_state or "FAILED", time.time(), run_id),
+                )
+        finally:
+            conn.close()
+        return
     if not ctx["stop"]:
         sources = _prepare_chat_research(ctx, key, write)
         if sources:
@@ -5844,6 +6089,150 @@ class ChatHandler(BaseHTTPRequestHandler):
                 self._send_json(200, {"user": self._user()})
                 return
             user = self._user()
+            artifact_get_route = (
+                path == "/api/artifacts"
+                or re.fullmatch(r"/api/artifacts/[A-Za-z0-9_-]+", path) is not None
+                or re.fullmatch(r"/api/artifacts/[A-Za-z0-9_-]+/[0-9]+/files/.+", path) is not None
+                or re.fullmatch(r"/api/artifacts/[A-Za-z0-9_-]+/download(?:/[0-9]+)?", path) is not None
+            )
+            if artifact_get_route and not user:
+                self._send_json(401, {"error": "Nicht angemeldet."})
+                return
+            if path == "/api/artifacts" and user:
+                artifact_type = (qs.get("type") or [""])[0].strip() or None
+                search_query = (qs.get("q") or [""])[0].strip() or None
+                self._send_json(200, {
+                    "artifacts": artifact_service.list_artifacts(
+                        DB_PATH, user["id"], artifact_type, search_query)
+                })
+                return
+            artifact_match = re.fullmatch(r"/api/artifacts/([A-Za-z0-9_-]+)", path)
+            if artifact_match and user:
+                artifact = artifact_service.get_artifact(
+                    DB_PATH, user["id"], artifact_match.group(1))
+                if not artifact:
+                    self._send_json(404, {"error": "Artefakt nicht gefunden."})
+                    return
+                self._send_json(200, {"artifact": artifact})
+                return
+            file_match = re.fullmatch(
+                r"/api/artifacts/([A-Za-z0-9_-]+)/([0-9]+)/files/(.+)", path)
+            if file_match and user:
+                artifact_id, version, relative_path = file_match.groups()
+                file_result = artifact_service.get_file(
+                    DB_PATH, ARTIFACT_DIR, user["id"], artifact_id,
+                    int(version), unquote(relative_path))
+                if not file_result:
+                    self._send_json(404, {"error": "Artefakt-Datei nicht gefunden."})
+                    return
+                body, mime = file_result
+                if mime.startswith("text/") or mime in (
+                        "application/javascript", "application/json", "image/svg+xml"):
+                    mime += "; charset=utf-8"
+                self.send_response(200)
+                self.send_header("Content-Type", mime)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "private, no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                if mime.startswith("text/html"):
+                    self.send_header("Content-Security-Policy",
+                                     "default-src 'none'; style-src 'unsafe-inline'; "
+                                     "script-src 'unsafe-inline'; img-src data: blob:; "
+                                     "connect-src 'none'; frame-ancestors 'none'")
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except OSError:
+                    pass
+                return
+            if path == "/api/agent/runs":
+                if not user:
+                    self._send_json(401, {"error": "Nicht angemeldet."})
+                    return
+                conn = db()
+                try:
+                    rows = conn.execute(
+                        "SELECT id,chat_id,state,task,plan,result,tool_log,created_at,updated_at "
+                        "FROM agent_runs WHERE user_id=? ORDER BY updated_at DESC LIMIT 100",
+                        (user["id"],),
+                    ).fetchall()
+                finally:
+                    conn.close()
+                runs = []
+                for row in rows:
+                    item = dict(row)
+                    try:
+                        item["tool_log"] = json.loads(item["tool_log"])
+                    except (TypeError, ValueError):
+                        item["tool_log"] = []
+                    runs.append(item)
+                self._send_json(200, {"runs": runs})
+                return
+            agent_run_match = re.fullmatch(r"/api/agent/runs/([A-Za-z0-9_-]+)", path)
+            if agent_run_match:
+                if not user:
+                    self._send_json(401, {"error": "Nicht angemeldet."})
+                    return
+                conn = db()
+                try:
+                    run = conn.execute(
+                        "SELECT id,chat_id,state,task,plan,result,tool_log,created_at,updated_at "
+                        "FROM agent_runs WHERE id=? AND user_id=?",
+                        (agent_run_match.group(1), user["id"]),
+                    ).fetchone()
+                    logs = conn.execute(
+                        "SELECT tool_name,arguments,result,created_at "
+                        "FROM agent_tool_logs WHERE run_id=? ORDER BY id",
+                        (agent_run_match.group(1),),
+                    ).fetchall()
+                finally:
+                    conn.close()
+                if not run:
+                    self._send_json(404, {"error": "Agent-Lauf nicht gefunden."})
+                    return
+                item = dict(run)
+                for key in ("tool_log",):
+                    try:
+                        item[key] = json.loads(item[key])
+                    except (TypeError, ValueError):
+                        item[key] = []
+                item["logs"] = []
+                for log in logs:
+                    entry = dict(log)
+                    for key in ("arguments", "result"):
+                        try:
+                            entry[key] = json.loads(entry[key])
+                        except (TypeError, ValueError):
+                            pass
+                    item["logs"].append(entry)
+                self._send_json(200, {"run": item})
+                return
+            download_match = re.fullmatch(
+                r"/api/artifacts/([A-Za-z0-9_-]+)/download(?:/([0-9]+))?", path)
+            if download_match and user:
+                artifact_id, version = download_match.groups()
+                selected_version = int(version) if version else None
+                body = artifact_service.create_archive(
+                    DB_PATH, ARTIFACT_DIR, user["id"], artifact_id, selected_version)
+                if body is None:
+                    self._send_json(404, {"error": "Artefakt nicht gefunden."})
+                    return
+                artifact = artifact_service._artifact_row(
+                    DB_PATH, user["id"], artifact_id)
+                filename = re.sub(r"[^A-Za-z0-9._-]+", "-", artifact["title"]).strip("-")[:80]
+                filename = filename or "openchat-artifact"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Disposition",
+                                 'attachment; filename="%s.zip"' % filename)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "private, no-store")
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except OSError:
+                    pass
+                return
             if path.startswith("/api/user/") and not user:
                 self._send_json(401, {"error": "Nicht angemeldet."})
                 return
@@ -6045,6 +6434,64 @@ class ChatHandler(BaseHTTPRequestHandler):
             if not u:
                 self._send_json(401, {"error": "Nicht angemeldet."})
                 return
+            if path == "/api/artifacts":
+                data = self._read_json(2 * 1024 * 1024) or {}
+                try:
+                    artifact = artifact_service.create_artifact(
+                        DB_PATH, ARTIFACT_DIR, u["id"],
+                        str(data.get("chat_id") or ""),
+                        str(data.get("title") or ""),
+                        str(data.get("type") or ""),
+                        data.get("files"),
+                        data.get("metadata"),
+                        str(data.get("summary") or ""),
+                    )
+                except ValueError as error:
+                    self._send_json(400, {"error": str(error)})
+                    return
+                self._send_json(201, {"artifact": artifact})
+                return
+            update_match = re.fullmatch(r"/api/artifacts/([A-Za-z0-9_-]+)/update", path)
+            if update_match:
+                data = self._read_json(2 * 1024 * 1024) or {}
+                try:
+                    artifact = artifact_service.update_artifact(
+                        DB_PATH, ARTIFACT_DIR, u["id"], update_match.group(1),
+                        data.get("files"), data.get("title"), data.get("metadata"),
+                        str(data.get("summary") or ""),
+                    )
+                except ValueError as error:
+                    self._send_json(400, {"error": str(error)})
+                    return
+                if artifact is None:
+                    self._send_json(404, {"error": "Artefakt nicht gefunden."})
+                    return
+                self._send_json(200, {"artifact": artifact})
+                return
+            restore_match = re.fullmatch(
+                r"/api/artifacts/([A-Za-z0-9_-]+)/restore/([0-9]+)", path)
+            if restore_match:
+                artifact = artifact_service.restore_artifact(
+                    DB_PATH, ARTIFACT_DIR, u["id"], restore_match.group(1),
+                    int(restore_match.group(2)))
+                if artifact is None:
+                    self._send_json(404, {"error": "Artefakt nicht gefunden."})
+                    return
+                if artifact is False:
+                    self._send_json(404, {"error": "Artefakt-Version nicht gefunden."})
+                    return
+                self._send_json(200, {"artifact": artifact})
+                return
+            duplicate_match = re.fullmatch(
+                r"/api/artifacts/([A-Za-z0-9_-]+)/duplicate", path)
+            if duplicate_match:
+                artifact = artifact_service.duplicate_artifact(
+                    DB_PATH, ARTIFACT_DIR, u["id"], duplicate_match.group(1))
+                if not artifact:
+                    self._send_json(404, {"error": "Artefakt nicht gefunden."})
+                    return
+                self._send_json(201, {"artifact": artifact})
+                return
             if path.startswith("/api/user/"):
                 feature = user_feature_post(u["id"], path, self._read_json() or {})
                 if feature:
@@ -6170,12 +6617,18 @@ class ChatHandler(BaseHTTPRequestHandler):
                     return
                 try:
                     images = validate_chat_images(data.get("images", []))
+                    documents, document_errors = validate_chat_documents(
+                        data.get("documents", []))
                     creation_mode = normalize_chat_creation_mode(
                         data.get("creation_mode"))
                 except ValueError as e:
                     self._send_json(400, {"error": str(e)})
                     return
-                if not text and not images:
+                agent_mode = bool(data.get("agent_mode", False))
+                web_search_mode = bool(data.get("web_search", False))
+                deep_research_mode = bool(data.get("deep_research", False))
+                travel_mode = bool(data.get("travel_mode", False))
+                if not text and not images and not documents:
                     self._send_json(400, {"error": "Die Nachricht ist leer."})
                     return
                 with MODEL_LOCK:
@@ -6191,7 +6644,13 @@ class ChatHandler(BaseHTTPRequestHandler):
                     self._send_json(400, {"error": "Kein Modell verfügbar."})
                     return
                 if not text:
-                    text = "Bitte analysiere die angehängten Bilder."
+                    text = "Bitte analysiere die angehängten Bilder." if images else (
+                        "Bitte analysiere die angehängten Dateien.")
+                if documents:
+                    text += "\n\n## Serverseitig extrahierte Dateiinhalte\n" + documents
+                if document_errors:
+                    text += "\n\n## Anhänge: Hinweise\n" + "\n".join(
+                        "- " + error for error in document_errors)
                 now = time.time()
                 conn = db()
                 try:
@@ -6220,7 +6679,17 @@ class ChatHandler(BaseHTTPRequestHandler):
                                  (cid, "user", text, "", json.dumps({
                                      "images": [{"name": image["name"], "mime": image["mime"]}
                                                 for image in images],
+                                     "documents": [
+                                         {"name": str(document.get("name") or "Datei"),
+                                          "mime": str(document.get("mime") or "")}
+                                         for document in data.get("documents", [])
+                                         if isinstance(document, dict)
+                                     ],
                                      "creation_mode": creation_mode,
+                                     "agent_mode": agent_mode,
+                                     "web_search": web_search_mode,
+                                     "deep_research": deep_research_mode,
+                                     "travel_mode": travel_mode,
                                  }, ensure_ascii=False), now))
                     conn.execute(
                         "UPDATE chats SET updated_at=? WHERE id=? AND user_id=?",
@@ -6246,7 +6715,27 @@ class ChatHandler(BaseHTTPRequestHandler):
                     "role": "system",
                     "content": CHAT_SYSTEM + personalization_prompt(u["id"], "index")
                     + _skill_prompt(skills)
-                    + chat_creation_mode_instruction(creation_mode),
+                    + chat_creation_mode_instruction(creation_mode)
+                    + (
+                        "\n\n## Werkzeugmodus: Gründliche Recherche\n"
+                        "Führe mehrere unterschiedliche echte Websuchen aus, untersuche "
+                        "mehrere Primär- und Autoritätsquellen, vergleiche Veröffentlichungsdaten "
+                        "und Widersprüche und gib am Ende ein Quellenverzeichnis mit klickbaren URLs aus."
+                        if deep_research_mode else ""
+                    )
+                    + (
+                        "\n\n## Werkzeugmodus: Reiseplaner\n"
+                        "Erstelle eine realistische, quellenbasierte Reiseplanung. Erfinde keine "
+                        "Öffnungszeiten, Fahrzeiten oder Preise. Kennzeichne unbestätigte Details "
+                        "als Vorschlag. Die Verwendung von Webquellen ist ausdrücklich erwünscht."
+                        if travel_mode else ""
+                    )
+                    + (
+                        "\n\n## Werkzeugmodus: Websuche\n"
+                        "Nutze die bereitgestellte aktuelle Webrecherche und verwende ausschließlich "
+                        "die tatsächlichen gefundenen Quellen."
+                        if web_search_mode else ""
+                    ),
                 })
                 sid = secrets.token_hex(16)
                 with STREAM_LOCK:
@@ -6254,8 +6743,13 @@ class ChatHandler(BaseHTTPRequestHandler):
                                     "history": history, "thinking": thinking, "level": level,
                                     "research_question": text,
                                     "research_context": research_context,
-                                    "force_web_search": any(
-                                        skill["id"] == "builtin:travel" for skill in skills),
+                                    "force_web_search": (
+                                        web_search_mode or deep_research_mode or travel_mode
+                                        or any(skill["id"] == "builtin:travel" for skill in skills)
+                                    ),
+                                    "deep_research": deep_research_mode,
+                                    "travel_mode": travel_mode,
+                                    "agent_mode": agent_mode,
                                     "stop": False, "resp": None, "started": False,
                                     "created": time.time()}
                 self._send_json(200, {"stream_id": sid, "chat_id": cid, "title": title, "model": model})
@@ -6291,6 +6785,16 @@ class ChatHandler(BaseHTTPRequestHandler):
             u = self._user()
             if not u:
                 self._send_json(401, {"error": "Nicht angemeldet."})
+                return
+            artifact_match = re.fullmatch(
+                r"/api/artifacts/([A-Za-z0-9_-]+)", urlparse(self.path).path)
+            if artifact_match:
+                deleted = artifact_service.delete_artifact(
+                    DB_PATH, ARTIFACT_DIR, u["id"], artifact_match.group(1))
+                if not deleted:
+                    self._send_json(404, {"error": "Artefakt nicht gefunden."})
+                    return
+                self._send_json(200, {"ok": True})
                 return
             feature = user_feature_delete(u["id"], urlparse(self.path).path)
             if feature:

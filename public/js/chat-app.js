@@ -68,6 +68,13 @@
   var es = null, streamCtx = null, modelsPolls = 0, authMode = "login";
   var attachments = [], maxAttachmentBytes = 16 * 1024 * 1024;
   var creationMode = null;
+  var toolMode = null;
+  var toolModeLabels = {
+    web_search: "Websuche",
+    deep_research: "Gründliche Recherche",
+    travel_mode: "Reiseplaner",
+    agent_mode: "Agent-Modus"
+  };
   var creationModeLabels = {
     artifact: "Artefakt",
     website: "Webseite",
@@ -183,6 +190,7 @@
     }
     function updateSkillPickerButton() {
       var button = $("skillPickerBtn");
+      if (!button) { return; }
       var title = button.querySelector(".plus-menu-title");
       var description = button.querySelector(".plus-menu-description");
       if (title) {
@@ -382,30 +390,62 @@
     }
     function openArtifacts() {
       $("artifactModal").hidden = false;
-      $("artifactList").textContent = "Lade gespeicherte Antworten und Quellen …";
-      xhr("GET", "/api/user/artifacts", null, function (err, data) {
+      $("artifactList").textContent = "Lade Artefakte …";
+      xhr("GET", "/api/artifacts", null, function (err, data) {
         if (err) { $("artifactList").textContent = err; return; }
         var list = $("artifactList");
         list.innerHTML = "";
         var items = (data && data.artifacts) || [];
-        if (!items.length) { list.textContent = "Noch keine Artefakte. Speichere Antworten über „Merken“."; return; }
+        if (!items.length) { list.textContent = "Noch keine gespeicherten Artefakte."; return; }
         for (var i = 0; i < items.length; i++) {
           (function (item) {
             var row = el("div", "artifact-row");
-            var link = el("a", "", item.title || "Gespeichertes Ergebnis");
-            var chatId = encodeURIComponent(item.chat_id);
-            var surfacePath = item.surface === "learn" ? "/lernen?chat=" + chatId :
-              item.surface === "code" ? "/code" : "/?chat=" + chatId;
-            link.href = item.url || surfacePath;
-            if (item.url) { link.target = "_blank"; link.rel = "noopener noreferrer"; }
-            link.appendChild(el("span", "artifact-sub", item.surface + " · " + item.kind));
+            var link = el("a", "", item.title || "Unbenanntes Artefakt");
+            var entry = item.metadata && item.metadata.entry
+              ? item.metadata.entry : "index.html";
+            link.href = "/api/artifacts/" + encodeURIComponent(item.id) + "/" +
+              item.current_version + "/files/" + encodeURIComponent(entry).replace(/%2F/g, "/");
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.appendChild(el("span", "artifact-sub",
+              item.type + " · Version " + item.current_version));
             row.appendChild(link);
+
+            var download = el("button", "artifact-delete", "Download");
+            download.type = "button";
+            download.onclick = function () {
+              window.location.href = "/api/artifacts/" +
+                encodeURIComponent(item.id) + "/download";
+            };
+            row.appendChild(download);
+
+            var duplicate = el("button", "artifact-delete", "Duplizieren");
+            duplicate.type = "button";
+            duplicate.onclick = function () {
+              xhr("POST", "/api/artifacts/" + encodeURIComponent(item.id) +
+                "/duplicate", {}, function (duplicateErr) {
+                  if (duplicateErr) { showErr(duplicateErr); return; }
+                  openArtifacts();
+                });
+            };
+            row.appendChild(duplicate);
+
             var del = el("button", "artifact-delete", "Löschen");
             del.type = "button";
             del.onclick = function () {
-              xhr("DELETE", "/api/user/artifacts/" + item.id, null, function (deleteErr) {
-                if (deleteErr) { showErr(deleteErr); return; }
-                openArtifacts();
+              window.OpenChatUI.confirm({
+                title: "Artefakt löschen?",
+                description: "„" + item.title + "“ und alle Versionen werden dauerhaft gelöscht.",
+                confirmLabel: "Artefakt löschen"
+              }, function (dialog) {
+                dialog.setBusy(true);
+                xhr("DELETE", "/api/artifacts/" + encodeURIComponent(item.id),
+                  null, function (deleteErr) {
+                    dialog.setBusy(false);
+                    if (deleteErr) { dialog.setError(deleteErr); return; }
+                    dialog.close();
+                    openArtifacts();
+                  });
               });
             };
             row.appendChild(del);
@@ -414,7 +454,7 @@
         }
       });
     }
-    function appendFeedbackControls(foot, messageId, chatId, rating) {
+    function appendFeedbackControls(foot, messageId, chatId, rating, content) {
       if (!messageId || !chatId) { return; }
       var values = [[1, "👍"], [-1, "👎"]];
       for (var i = 0; i < values.length; i++) {
@@ -449,6 +489,27 @@
         });
       };
       foot.appendChild(save);
+      if (content) {
+        var artifact = el("button", "copybtn", "Als Artefakt");
+        artifact.type = "button";
+        artifact.onclick = function () {
+          artifact.disabled = true;
+          xhr("POST", "/api/artifacts", {
+            chat_id: chatId,
+            title: "Antwort in OpenChat",
+            type: "document",
+            summary: "Aus einer Chatantwort erstellt",
+            metadata: { entry: "antwort.md" },
+            files: [{ path: "antwort.md", content: content }]
+          }, function (artifactErr) {
+            artifact.disabled = false;
+            if (artifactErr) { showErr(artifactErr); return; }
+            artifact.textContent = "Artefakt gespeichert";
+            window.OpenChatUI.showNotice("Artefakt wurde unabhängig vom Chat gespeichert.");
+          });
+        };
+        foot.appendChild(artifact);
+      }
     }
     function appendSourceArtifactControls(foot, sources, chatId, messageId) {
       if (!Array.isArray(sources) || !sources.length || !messageId || !chatId) { return; }
@@ -630,7 +691,8 @@
     copy.innerHTML = ICONS.copy + "<span>Kopieren</span>";
     copy.onclick = function () { copyText(content, copy); };
     foot.appendChild(copy);
-    appendFeedbackControls(foot, meta && meta.message_id, currentChat, meta && meta.feedback);
+    appendFeedbackControls(foot, meta && meta.message_id, currentChat,
+      meta && meta.feedback, content);
     appendSourceArtifactControls(foot, meta && meta.sources, currentChat, meta && meta.message_id);
     if (meta && meta.tokens > 0) {
       foot.appendChild(el("span", "stats", "\u00d8 " + PiMD.fmtRate(meta.tps) + " tok/s"));
@@ -720,6 +782,7 @@
   function openChat(id) {
     if (streaming) { stopStream(); }
     setCreationMode(null);
+    setToolMode(null);
     closePlusMenu(false);
     xhr("GET", "/api/chats/" + id, null, function (err, data) {
       if (err) { showErr(err); return; }
@@ -750,6 +813,7 @@
     if (streaming) { stopStream(); }
     currentChat = null;
     setCreationMode(null);
+    setToolMode(null);
     closePlusMenu(false);
     selectedSkillIds = [];
     renderSkillPicker();
@@ -939,7 +1003,7 @@
     $("sendBtn").title = stop ? "Stoppen" : "Senden";
     $("dictationBtn").disabled = stop || dictationStarting;
   }
-  function startAssistantStream() {
+  function startAssistantStream(mode) {
     var wrap = el("div", "msg assistant");
     var status = el("div", "msg-status", "Verbinde mit NVIDIA \u2026");
     setThinkingShimmer(status, true);
@@ -963,7 +1027,7 @@
     return { wrap: wrap, status: status, reason: reason, md: md, err: err, foot: foot,
              content: "", reasoning: "", deltaTimes: [], t0: 0, tLast: 0, finished: false,
              liveTimer: null, paintFrame: null, pendingContent: "",
-             contentStarted: false, streamId: null };
+             contentStarted: false, streamId: null, toolMode: mode || null };
   }
   function liveStats(ctx) {
     var now = Date.now(), cutoff = now - 1000;
@@ -1034,9 +1098,24 @@
     var content = ctx.content;
     copy.onclick = function () { copyText(content, copy); };
     ctx.foot.appendChild(copy);
-    appendFeedbackControls(ctx.foot, messageId, currentChat, null);
+    appendFeedbackControls(ctx.foot, messageId, currentChat, null, ctx.content);
     appendSourceArtifactControls(ctx.foot, ctx.sources, currentChat, messageId);
     if (content && !errMsg) { appendOfficeButtons(ctx.foot, content); }
+    if (ctx.toolMode === "travel_mode" && content && !errMsg) {
+      xhr("POST", "/api/artifacts", {
+        chat_id: currentChat,
+        title: "Reiseplan",
+        type: "document",
+        summary: "Aus dem Reiseplan-Modus erstellt",
+        metadata: { entry: "reiseplan.md", kind: "travel_plan" },
+        files: [{ path: "reiseplan.md", content: content }]
+      }, function (travelErr) {
+        if (!travelErr) {
+          var notice = el("span", "stats", "Als Reiseplan-Artefakt gespeichert");
+          ctx.foot.appendChild(notice);
+        }
+      });
+    }
     if (stats && stats.tps > 0) {
       var ratePrefix = stats.exact === false ? "\u2248 " : "\u00d8 ";
       ctx.foot.appendChild(el("span", "stats", ratePrefix + PiMD.fmtRate(stats.tps) + " tok/s"));
@@ -1056,6 +1135,23 @@
   function handleEvent(d) {
     var ctx = streamCtx;
     if (!ctx || ctx.finished) { return; }
+    if (d.type === "agent_state") {
+      ctx.status.textContent = d.state === "COMPLETED"
+        ? "Agent abgeschlossen"
+        : d.state === "FAILED"
+          ? "Agent fehlgeschlagen"
+          : "Agent: " + d.state;
+      ctx.status.style.display = "";
+      setThinkingShimmer(ctx.status, d.state !== "COMPLETED" &&
+        d.state !== "FAILED");
+      return;
+    }
+    if (d.type === "agent_status") {
+      ctx.status.textContent = d.text;
+      ctx.status.style.display = "";
+      setThinkingShimmer(ctx.status, true);
+      return;
+    }
     if (d.type === "status") {
       ctx.status.textContent = d.text;
       setThinkingShimmer(ctx.status, !!d.text);
@@ -1146,19 +1242,33 @@
     $("attachBtn").disabled = true;
     var sentAttachments = attachments.slice();
     var imagePayload = [];
+    var documentPayload = [];
     for (var i = 0; i < sentAttachments.length; i++) {
-      imagePayload.push({
-        name: sentAttachments[i].name,
-        mime: sentAttachments[i].mime,
-        data: sentAttachments[i].data
-      });
+      if (sentAttachments[i].kind === "document") {
+        documentPayload.push({
+          name: sentAttachments[i].name,
+          mime: sentAttachments[i].mime,
+          data: sentAttachments[i].data
+        });
+      } else {
+        imagePayload.push({
+          name: sentAttachments[i].name,
+          mime: sentAttachments[i].mime,
+          data: sentAttachments[i].data
+        });
+      }
     }
     var payload = {
       chat_id: currentChat, text: text, model: modelId, thinking: effort.thinking,
-      level: effort.level, images: imagePayload, skill_ids: selectedSkillIds.slice(),
-      creation_mode: creationMode
+      level: effort.level, images: imagePayload, documents: documentPayload,
+      skill_ids: selectedSkillIds.slice(), creation_mode: creationMode,
+      web_search: toolMode === "web_search",
+      deep_research: toolMode === "deep_research",
+      travel_mode: toolMode === "travel_mode",
+      agent_mode: toolMode === "agent_mode"
     };
     var sentCreationMode = creationMode;
+    var sentToolMode = toolMode;
     xhr("POST", "/api/chat/send", payload, function (err, data) {
       if (err) {
         streaming = false;
@@ -1182,7 +1292,8 @@
       autosize();
       clearAttachments();
       setCreationMode(null);
-      var ctx = startAssistantStream();
+      setToolMode(null);
+      var ctx = startAssistantStream(sentToolMode);
       ctx.streamId = data.stream_id;
       streamCtx = ctx;
       openES(data.stream_id);
@@ -1463,6 +1574,17 @@
       if (firstItem) { firstItem.focus(); }
     }
   }
+  function setToolMode(mode) {
+    toolMode = mode && toolModeLabels[mode] ? mode : null;
+    var chip = $("toolModeChip");
+    chip.hidden = !toolMode;
+    $("toolModeName").textContent = toolMode ? toolModeLabels[toolMode] : "";
+    var items = document.querySelectorAll(".tool-mode");
+    for (var i = 0; i < items.length; i++) {
+      items[i].setAttribute("aria-checked",
+        items[i].getAttribute("data-tool-mode") === toolMode ? "true" : "false");
+    }
+  }
   function setCreationMode(mode) {
     creationMode = mode && creationModeLabels[mode] ? mode : null;
     var chip = $("creationModeChip");
@@ -1486,7 +1608,7 @@
         chip.appendChild(label);
         var remove = el("button", "", "\u00d7");
         remove.type = "button";
-        remove.setAttribute("aria-label", "Bild entfernen: " + attachment.name);
+        remove.setAttribute("aria-label", "Datei entfernen: " + attachment.name);
         remove.onclick = function () {
           var index = attachments.indexOf(attachment);
           if (index >= 0) { attachments.splice(index, 1); }
@@ -1497,8 +1619,8 @@
       })(attachments[i]);
     }
     $("attachHint").textContent = attachments.length
-      ? attachments.length + (attachments.length === 1 ? " Bild ausgewählt" : " Bilder ausgewählt")
-      : "Bilder anhängen";
+      ? attachments.length + (attachments.length === 1 ? " Datei ausgewählt" : " Dateien ausgewählt")
+      : "Datei oder Bild anhängen";
   }
   function clearAttachments() {
     attachments = [];
@@ -1510,20 +1632,40 @@
     for (var i = 0; i < attachments.length; i++) { totalBytes += attachments[i].size; }
     for (var j = 0; j < files.length; j++) {
       var file = files[j];
-      if (["image/jpeg", "image/png", "image/webp"].indexOf(file.type) < 0) {
-        showErr(file.name + ": Nur PNG-, JPEG- und WebP-Bilder werden unterstützt.");
+      var extension = String(file.name || "").toLowerCase().match(/(\.[^.]+)$/);
+      extension = extension ? extension[1] : "";
+      var imageMime = ["image/jpeg", "image/png", "image/webp"].indexOf(file.type) >= 0;
+      var documentExtensions = [".pdf", ".docx", ".xlsx", ".pptx", ".txt", ".md", ".csv", ".json"];
+      if (!imageMime && documentExtensions.indexOf(extension) < 0) {
+        showErr(file.name + ": Dieses Dateiformat wird nicht unterstützt.");
         continue;
       }
       if (!file.size) {
-        showErr(file.name + ": Die Bilddatei ist leer.");
+        showErr(file.name + ": Die Datei ist leer.");
         continue;
       }
-      if (totalBytes + file.size > maxAttachmentBytes) {
-        showErr("Bilder dürfen zusammen höchstens 16 MB groß sein.");
+      var limit = imageMime ? maxAttachmentBytes : 50 * 1024 * 1024;
+      if (totalBytes + file.size > limit) {
+        showErr(imageMime
+          ? "Bilder dürfen zusammen höchstens 16 MB groß sein."
+          : "Eine Datei darf höchstens 50 MB groß sein.");
         continue;
       }
       totalBytes += file.size;
-      var attachment = { name: file.name, mime: file.type, size: file.size, data: "" };
+      var mime = file.type;
+      if (!mime) {
+        mime = extension === ".pdf" ? "application/pdf" :
+          extension === ".docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" :
+          extension === ".xlsx" ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" :
+          extension === ".pptx" ? "application/vnd.openxmlformats-officedocument.presentationml.presentation" :
+          extension === ".md" ? "text/markdown" :
+          extension === ".csv" ? "text/csv" :
+          extension === ".json" ? "application/json" : "text/plain";
+      }
+      var attachment = {
+        name: file.name, mime: mime, size: file.size, data: "",
+        kind: imageMime ? "image" : "document"
+      };
       attachments.push(attachment);
       renderFileList();
       var reader = new FileReader();
@@ -1608,7 +1750,9 @@
     $("artifactBtn").onclick = openArtifacts;
     $("skillsBtn").onclick = importSkill;
     $("manageSkillsBtn").onclick = manageSkills;
-    $("skillPickerBtn").onclick = openSkillPicker;
+    if ($("skillPickerBtn")) {
+      $("skillPickerBtn").onclick = openSkillPicker;
+    }
     $("skillClose").onclick = closeSkillPicker;
     $("skillDone").onclick = closeSkillPicker;
     $("skillSearch").addEventListener("input", renderSkillPicker);
@@ -1655,6 +1799,13 @@
         closePlusMenu(false);
         return;
       }
+      var toolModeValue = target.getAttribute("data-tool-mode");
+      if (toolModeValue && toolModeLabels[toolModeValue]) {
+        setToolMode(toolModeValue);
+        closePlusMenu(false);
+        $("input").focus();
+        return;
+      }
       var mode = target.getAttribute("data-creation-mode");
       if (mode && creationModeLabels[mode]) {
         setCreationMode(mode);
@@ -1664,6 +1815,10 @@
     });
     $("creationModeClear").onclick = function () {
       setCreationMode(null);
+      $("input").focus();
+    };
+    $("toolModeClear").onclick = function () {
+      setToolMode(null);
       $("input").focus();
     };
     $("plusMenu").addEventListener("keydown", function (event) {

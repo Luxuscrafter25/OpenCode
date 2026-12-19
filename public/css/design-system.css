@@ -615,7 +615,7 @@ body.openchat-ui-enabled #plusMenu {
   z-index: 80;
   left: 0;
   bottom: calc(100% + 10px);
-  width: min(292px, calc(100vw - 28px));
+  width: min(400px, calc(100vw - 28px));
   max-height: min(420px, 58vh);
   overflow: auto;
   padding: 7px;
@@ -740,6 +740,44 @@ body.openchat-ui-enabled #creationModeClear:hover {
   color: var(--text);
 }
 
+body.openchat-ui-enabled #toolModeChip {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 170px;
+  gap: 5px;
+  margin: 0 8px 0 0;
+  padding: 4px 4px 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg2);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+body.openchat-ui-enabled #toolModeChip[hidden] {
+  display: none;
+}
+
+body.openchat-ui-enabled #toolModeName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.openchat-ui-enabled #toolModeClear {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  line-height: 18px;
+}
+
 body.openchat-ui-enabled .msg.user .creation-mode-label {
   margin: 0 0 6px;
   color: var(--muted);
@@ -754,8 +792,14 @@ body.openchat-ui-enabled .msg.user .creation-mode-label {
 
 @media (max-width: 600px) {
   body.openchat-ui-enabled #plusMenu {
-    width: min(310px, calc(100vw - 24px));
-    max-height: min(55vh, 390px);
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+    width: auto;
+    max-height: min(68vh, 520px);
+    border-radius: 16px 16px 12px 12px;
+    transform-origin: bottom center;
   }
 
   body.openchat-ui-enabled #creationModeChip {

@@ -109,20 +109,34 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
             </button>
             <div id="plusMenu" role="menu" aria-label="Anhänge und Erstellen" hidden>
-              <div class="plus-menu-heading">Dateien</div>
+              <div class="plus-menu-heading">Anhängen</div>
               <button id="attachBtn" class="plus-menu-item" type="button" role="menuitem"
-                      title="PNG-, JPEG- oder WebP-Bilder anhängen" aria-label="Bilder anhängen">
+                      title="Dateien oder Bilder anhängen" aria-label="Dateien oder Bilder anhängen">
                 <span class="plus-menu-icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l10.6-10.6a4 4 0 0 1 5.66 5.66L9.43 17.4a2 2 0 0 1-2.83-2.83l9.9-9.9"/></svg>
                 </span>
-                <span class="plus-menu-copy"><span class="plus-menu-title">Bild anhängen</span><span id="attachHint" class="plus-menu-description">PNG, JPEG oder WebP · bis 16 MB</span></span>
+                <span class="plus-menu-copy"><span class="plus-menu-title">Datei oder Bild anhängen</span><span id="attachHint" class="plus-menu-description">PDF, Office, Text, CSV, JSON oder Bild</span></span>
               </button>
-              <a class="plus-menu-item" role="menuitem" href="/lernen">
+              <div class="plus-menu-divider" role="separator"></div>
+              <div class="plus-menu-heading">Recherche</div>
+              <button class="plus-menu-item tool-mode" type="button" role="menuitemradio" aria-checked="false" data-tool-mode="web_search">
                 <span class="plus-menu-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
                 </span>
-                <span class="plus-menu-copy"><span class="plus-menu-title">Dokumente in Lernen hochladen</span><span class="plus-menu-description">PDF, Office-Dateien und mehr</span></span>
-              </a>
+                <span class="plus-menu-copy"><span class="plus-menu-title">Websuche</span><span class="plus-menu-description">Aktuelle Informationen mit Quellen</span></span>
+              </button>
+              <button class="plus-menu-item tool-mode" type="button" role="menuitemradio" aria-checked="false" data-tool-mode="deep_research">
+                <span class="plus-menu-icon" aria-hidden="true">◎</span>
+                <span class="plus-menu-copy"><span class="plus-menu-title">Gründliche Recherche</span><span class="plus-menu-description">Mehrere Quellen vergleichen und belegen</span></span>
+              </button>
+              <button class="plus-menu-item tool-mode" type="button" role="menuitemradio" aria-checked="false" data-tool-mode="travel_mode">
+                <span class="plus-menu-icon" aria-hidden="true">⌖</span>
+                <span class="plus-menu-copy"><span class="plus-menu-title">Reiseplaner</span><span class="plus-menu-description">Aktuelle Orte, Zeiten und verifizierte Quellen</span></span>
+              </button>
+              <button class="plus-menu-item tool-mode" type="button" role="menuitemradio" aria-checked="false" data-tool-mode="agent_mode">
+                <span class="plus-menu-icon" aria-hidden="true">✦</span>
+                <span class="plus-menu-copy"><span class="plus-menu-title">Agent-Modus</span><span class="plus-menu-description">Mehrstufig planen, Werkzeuge nutzen und prüfen</span></span>
+              </button>
               <div class="plus-menu-divider" role="separator"></div>
               <div class="plus-menu-heading">Erstellen</div>
               <button class="plus-menu-item plus-mode" type="button" role="menuitemradio" aria-checked="false" data-creation-mode="artifact">
@@ -146,18 +160,18 @@
               <button class="plus-menu-item plus-mode" type="button" role="menuitemradio" aria-checked="false" data-creation-mode="diagram">
                 <span class="plus-menu-icon" aria-hidden="true">⌁</span><span class="plus-menu-copy"><span class="plus-menu-title">Diagramm</span><span class="plus-menu-description">Mermaid-Diagramm mit Erklärung</span></span>
               </button>
-              <div class="plus-menu-divider" role="separator"></div>
-              <div class="plus-menu-heading">Chat</div>
-              <button id="skillPickerBtn" class="plus-menu-item skill-picker-btn" type="button" aria-haspopup="dialog" aria-controls="skillModal">
-                <span class="plus-menu-icon" aria-hidden="true">✧</span><span class="plus-menu-copy"><span class="plus-menu-title">Skills für diesen Chat</span><span class="plus-menu-description">Skills auswählen und verwalten</span></span>
-              </button>
             </div>
           </div>
           <div id="creationModeChip" hidden>
             <span id="creationModeName"></span>
             <button id="creationModeClear" type="button" aria-label="Erstellungsmodus entfernen">×</button>
           </div>
-          <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+          <div id="toolModeChip" hidden>
+            <span id="toolModeName"></span>
+            <button id="toolModeClear" type="button" aria-label="Werkzeugmodus entfernen">×</button>
+          </div>
+          <input id="fileInput" type="file"
+            accept="image/jpeg,image/png,image/webp,.pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.json" multiple>
           <span class="spacer"></span>
           <button id="effortBtn" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l1.7 4.6 4.6 1.7-4.6 1.7L12 15.1l-1.7-4.6-4.6-1.7 4.6-1.7z"/><path d="M18.5 14.5l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z"/></svg><span id="effortLabel">Denken · Mittel</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
           <button id="dictationBtn" type="button" title="Diktieren" aria-label="Diktieren" aria-pressed="false">
