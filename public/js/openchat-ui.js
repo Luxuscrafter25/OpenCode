@@ -542,6 +542,325 @@
     close.focus();
   }
 
+  function openFormDialog(options, onSubmit) {
+    options = options || {};
+    var previousFocus = document.activeElement;
+    var backdrop = make("div", "openchat-form-backdrop");
+    var card = make("section", "openchat-form-card");
+    var titleId = "openchat-form-title";
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+    card.setAttribute("aria-labelledby", titleId);
+
+    var head = make("div", "openchat-form-head");
+    var title = make("h2", "", options.title || "OpenChat");
+    title.id = titleId;
+    head.appendChild(title);
+    var closeButton = make("button", "openchat-form-close", "×");
+    closeButton.type = "button";
+    closeButton.setAttribute("aria-label", "Dialog schließen");
+    head.appendChild(closeButton);
+    card.appendChild(head);
+
+    if (options.description) {
+      card.appendChild(make("p", "openchat-form-description", options.description));
+    }
+
+    var form = make("form", "openchat-form");
+    var fields = options.fields || [];
+    var controls = {};
+    for (var i = 0; i < fields.length; i += 1) {
+      (function (field) {
+        var group = make("div", "openchat-form-field");
+        var control;
+        if (field.type === "checkbox") {
+          var checkLabel = make("label", "openchat-form-check");
+          control = make("input");
+          control.type = "checkbox";
+          control.checked = Boolean(field.value);
+          control.name = field.id;
+          checkLabel.appendChild(control);
+          var checkCopy = make("span", "openchat-form-check-copy");
+          checkCopy.appendChild(make("strong", "", field.label));
+          if (field.help) {
+            checkCopy.appendChild(make("small", "", field.help));
+          }
+          checkLabel.appendChild(checkCopy);
+          group.appendChild(checkLabel);
+        } else {
+          var label = make("label", "openchat-form-label", field.label);
+          label.htmlFor = "openchat-form-" + field.id;
+          group.appendChild(label);
+          if (field.type === "textarea") {
+            control = make("textarea", "openchat-form-control");
+            control.rows = field.rows || 4;
+          } else if (field.type === "select") {
+            control = make("select", "openchat-form-control");
+            var choices = field.options || [];
+            for (var j = 0; j < choices.length; j += 1) {
+              var option = make("option", "", choices[j].label);
+              option.value = choices[j].value;
+              control.appendChild(option);
+            }
+          } else {
+            control = make("input", "openchat-form-control");
+            control.type = field.type || "text";
+          }
+          control.id = "openchat-form-" + field.id;
+          control.name = field.id;
+          if (field.type !== "select" || field.value !== undefined) {
+            control.value = field.value || "";
+          }
+          if (field.placeholder) {
+            control.placeholder = field.placeholder;
+          }
+          if (field.maxLength) {
+            control.maxLength = field.maxLength;
+          }
+          if (field.required) {
+            control.required = true;
+          }
+          group.appendChild(control);
+          if (field.help) {
+            group.appendChild(make("small", "openchat-form-help", field.help));
+          }
+        }
+        controls[field.id] = control;
+        form.appendChild(group);
+      }(fields[i]));
+    }
+
+    var status = make("p", "openchat-form-status");
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    status.hidden = true;
+    form.appendChild(status);
+
+    var actions = make("div", "openchat-form-actions");
+    var cancelButton = null;
+    if (options.cancelLabel !== false) {
+      cancelButton = make("button", "openchat-form-secondary",
+        options.cancelLabel || "Abbrechen");
+      cancelButton.type = "button";
+      actions.appendChild(cancelButton);
+    }
+    var submitButton = make("button", "openchat-form-primary",
+      options.submitLabel || "Speichern");
+    submitButton.type = "submit";
+    actions.appendChild(submitButton);
+    form.appendChild(actions);
+    card.appendChild(form);
+    backdrop.appendChild(card);
+    document.body.appendChild(backdrop);
+
+    var busy = false;
+    function close() {
+      if (busy) {
+        return;
+      }
+      document.removeEventListener("keydown", onKeyDown);
+      if (backdrop.parentNode) {
+        backdrop.parentNode.removeChild(backdrop);
+      }
+      if (previousFocus && previousFocus.focus) {
+        previousFocus.focus();
+      }
+    }
+    function setBusy(value) {
+      busy = Boolean(value);
+      submitButton.disabled = busy;
+      if (cancelButton) {
+        cancelButton.disabled = busy;
+      }
+      closeButton.disabled = busy;
+      form.setAttribute("aria-busy", busy ? "true" : "false");
+    }
+    function setStatus(message, kind) {
+      status.textContent = message || "";
+      status.hidden = !message;
+      status.className = "openchat-form-status" + (kind ? " " + kind : "");
+    }
+    function onKeyDown(event) {
+      if (event.key === "Escape") {
+        close();
+      }
+    }
+    card.addEventListener("keydown", function (event) {
+      if (event.key !== "Tab") {
+        return;
+      }
+      var focusable = card.querySelectorAll(
+        "button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled)"
+      );
+      if (!focusable.length) {
+        event.preventDefault();
+        return;
+      }
+      var first = focusable[0];
+      var last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
+    closeButton.addEventListener("click", close);
+    if (cancelButton) {
+      cancelButton.addEventListener("click", close);
+    }
+    backdrop.addEventListener("click", function (event) {
+      if (event.target === backdrop) {
+        close();
+      }
+    });
+    document.addEventListener("keydown", onKeyDown);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      setStatus("");
+      var values = {};
+      for (var fieldId in controls) {
+        if (Object.prototype.hasOwnProperty.call(controls, fieldId)) {
+          values[fieldId] = controls[fieldId].type === "checkbox"
+            ? controls[fieldId].checked : controls[fieldId].value;
+        }
+      }
+      if (typeof onSubmit !== "function") {
+        close();
+        return;
+      }
+      try {
+        onSubmit(values, {
+          close: close,
+          setBusy: setBusy,
+          setError: function (message) { setStatus(message, "error"); },
+          setStatus: setStatus
+        });
+      } catch (error) {
+        setBusy(false);
+        setStatus(error && error.message ? error.message : "Die Aktion ist fehlgeschlagen.", "error");
+      }
+    });
+
+    var firstControl = fields.length ? controls[fields[0].id] : submitButton;
+    if (firstControl && firstControl.focus) {
+      firstControl.focus();
+    } else {
+      closeButton.focus();
+    }
+    return {
+      close: close,
+      setBusy: setBusy,
+      setError: function (message) { setStatus(message, "error"); },
+      setStatus: setStatus
+    };
+  }
+
+  function openProfileDialog(profile, onSave) {
+    profile = profile || {};
+    return openFormDialog({
+      title: "Profil und Antwortweise",
+      description: "Lege fest, wie OpenChat dir antworten soll. Deine Antwortweise gilt in Chat, Lernen und Code.",
+      fields: [
+        {
+          id: "display_name",
+          label: "Anzeigename",
+          type: "text",
+          value: profile.display_name || "",
+          placeholder: "Leer lassen für deinen Benutzernamen",
+          maxLength: 40
+        },
+        {
+          id: "response_instructions",
+          label: "So soll die KI antworten",
+          type: "textarea",
+          value: profile.response_instructions || "",
+          placeholder: "Zum Beispiel: Antworte auf Deutsch, klar und eher kurz. Erkläre Fachbegriffe einfach.",
+          maxLength: 2000,
+          rows: 4,
+          help: "Bis zu 2.000 Zeichen. Dieser Stilwunsch kann deine konkrete Frage nicht überstimmen."
+        },
+        {
+          id: "memory_text",
+          label: "Persönliche Notiz",
+          type: "textarea",
+          value: profile.memory_text || "",
+          placeholder: "Optional: Kontext, der bei Antworten hilfreich ist",
+          maxLength: 2000,
+          rows: 3,
+          help: "Wird nur genutzt, wenn die optionale Personalisierung eingeschaltet ist."
+        },
+        {
+          id: "personalization_enabled",
+          label: "Antwortbewertungen zur Personalisierung verwenden",
+          type: "checkbox",
+          value: profile.personalization_enabled,
+          help: "Wenn du dies ausschaltest, werden Memory-Notiz und gespeicherte Bewertungen gelöscht. Deine Antwortweise bleibt aktiv."
+        }
+      ],
+      submitLabel: "Änderungen speichern"
+    }, onSave);
+  }
+
+  function openPromptDialog(options, callback) {
+    var field = {
+      id: "value",
+      label: options.label || "Eingabe",
+      type: options.type || "text",
+      value: options.value || "",
+      placeholder: options.placeholder || "",
+      required: options.required !== false,
+      maxLength: options.maxLength || 1000
+    };
+    if (options.help) {
+      field.help = options.help;
+    }
+    if (options.options) {
+      field.options = options.options;
+    }
+    return openFormDialog({
+      title: options.title || "Eingabe",
+      description: options.description || "",
+      fields: [field],
+      submitLabel: options.submitLabel || "Weiter"
+    }, function (values, dialog) {
+      callback(values.value, dialog);
+    });
+  }
+
+  function openConfirmDialog(options, onConfirm) {
+    return openFormDialog({
+      title: options.title || "Bitte bestätigen",
+      description: options.description || "",
+      fields: [],
+      submitLabel: options.confirmLabel || "Bestätigen"
+    }, function (values, dialog) {
+      onConfirm(dialog);
+    });
+  }
+
+  var noticeTimer = null;
+  function showNotice(message, kind) {
+    var previous = document.getElementById("openchat-notice");
+    if (previous && previous.parentNode) {
+      previous.parentNode.removeChild(previous);
+    }
+    var notice = make("div", "openchat-notice" + (kind ? " " + kind : ""), message);
+    notice.id = "openchat-notice";
+    notice.setAttribute("role", kind === "error" ? "alert" : "status");
+    document.body.appendChild(notice);
+    if (noticeTimer) {
+      window.clearTimeout(noticeTimer);
+    }
+    noticeTimer = window.setTimeout(function () {
+      if (notice.parentNode) {
+        notice.parentNode.removeChild(notice);
+      }
+      noticeTimer = null;
+    }, 3600);
+  }
+
   function setTheme(theme) {
     var target = theme;
     if (theme === "system") {
@@ -1022,8 +1341,12 @@
     },
     resolveRoute: routeUrl,
     canManageLocally: canManageLocally,
-    openSettings: buildSettingsModal
-    ,
+    openSettings: buildSettingsModal,
+    openFormDialog: openFormDialog,
+    openProfileDialog: openProfileDialog,
+    prompt: openPromptDialog,
+    confirm: openConfirmDialog,
+    showNotice: showNotice,
     renderNavigation: renderNavigation,
     mountPreview: function (container, config, activeId, options) {
       options = options || {};

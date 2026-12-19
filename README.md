@@ -14,6 +14,7 @@ OpenChat is a self-hostable AI web application built around NVIDIA AI models. It
 - Model selection.
 - Web research integration.
 - File uploads and conversation exports.
+- Account-level preferences for the assistant's response style across Chat, Learning, and Code.
 
 ### Learning Workspace
 - Dedicated learning conversations.

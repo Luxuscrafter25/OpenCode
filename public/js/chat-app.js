@@ -154,24 +154,17 @@
       xhr("GET", "/api/user/profile", null, function (err, data) {
         if (err || !data || !data.profile) { showErr(err || "Profil konnte nicht geladen werden."); return; }
         profile = data.profile;
-        var name = window.prompt("Anzeigename (leer = Benutzername):", profile.display_name || "");
-        if (name === null) { return; }
-        var memory = window.prompt("Optionale Memory-Notiz (z. B. bevorzugte Sprache oder Lernstil, maximal 2.000 Zeichen):",
-          profile.memory_text || "");
-        if (memory === null) { return; }
-        var enabled = profile.personalization_enabled
-          ? window.confirm("Personalisierung ist aktiv. OK = aktiviert lassen, Abbrechen = deaktivieren und Feedback löschen.")
-          : window.confirm("Personalisierung freiwillig aktivieren? Dafür werden deine positiven/negativen Antwortbewertungen als Stilhinweise gespeichert.")
-        xhr("POST", "/api/user/profile", {
-          display_name: name, memory_text: memory, personalization_enabled: enabled
-        }, function (saveErr, saved) {
-          if (saveErr) { showErr(saveErr); return; }
-          profile = saved.profile;
-          $("userNameLabel").textContent = profile.display_name || me.username;
-          updateGreeting();
-          window.alert(profile.personalization_enabled
-            ? "Personalisierung ist aktiviert. Du kannst sie jederzeit hier ausschalten."
-            : "Personalisierung ist deaktiviert; gespeichertes Feedback wurde gelöscht.");
+        window.OpenChatUI.openProfileDialog(profile, function (values, dialog) {
+          dialog.setBusy(true);
+          xhr("POST", "/api/user/profile", values, function (saveErr, saved) {
+            dialog.setBusy(false);
+            if (saveErr) { dialog.setError(saveErr); return; }
+            profile = saved.profile;
+            $("userNameLabel").textContent = profile.display_name || me.username;
+            updateGreeting();
+            dialog.setStatus("Profil gespeichert.", "success");
+            window.setTimeout(dialog.close, 650);
+          });
         });
       });
     }
@@ -278,30 +271,52 @@
       saveChatSkillSelection();
     }
     function importSkill() {
-      var repo = window.prompt("Öffentlicher GitHub-Link zu einem Repository mit SKILL.md:");
-      if (!repo) { return; }
-      function submit(path) {
-        xhr("POST", "/api/user/skills/import", { github_url: repo, skill_path: path || "" }, function (err, data) {
-          if (err) {
-            var message = data && data.error ? data.error : err;
-            var choices = message.match(/Mehrere Skills gefunden\. Bitte einen Pfad auswählen: (.+)/);
-            if (choices) {
-              var selectedPath = window.prompt("Mehrere SKILL.md-Dateien gefunden. Bitte Pfad eingeben:\n" + choices[1]);
-              if (selectedPath) { submit(selectedPath.trim()); }
+      window.OpenChatUI.prompt({
+        title: "GitHub-Skill hinzufügen",
+        description: "Importiere eine SKILL.md aus einem öffentlichen GitHub-Repository.",
+        label: "GitHub-Repository-URL",
+        type: "url",
+        placeholder: "https://github.com/besitzer/repository",
+        submitLabel: "Repository prüfen"
+      }, function (repo, dialog) {
+        function submit(path, activeDialog) {
+          activeDialog.setBusy(true);
+          xhr("POST", "/api/user/skills/import", {
+            github_url: repo, skill_path: path || ""
+          }, function (err, data) {
+            if (err) {
+              var message = data && data.error ? data.error : err;
+              var choices = message.match(/Mehrere Skills gefunden\. Bitte einen Pfad auswählen: (.+)/);
+              if (choices) {
+                activeDialog.setBusy(false);
+                activeDialog.close();
+                window.OpenChatUI.prompt({
+                  title: "Skill-Datei auswählen",
+                  description: "In diesem Repository wurden mehrere Skills gefunden: " + choices[1],
+                  label: "Pfad zur SKILL.md",
+                  placeholder: "z. B. skills/mein-skill/SKILL.md",
+                  submitLabel: "Skill importieren"
+                }, function (selectedPath, pathDialog) {
+                  submit(selectedPath.trim(), pathDialog);
+                });
+                return;
+              }
+              activeDialog.setBusy(false);
+              activeDialog.setError(message);
               return;
             }
-            showErr(message);
-            return;
-          }
-          if (selectedSkillIds.indexOf("user:" + data.skill.id) < 0) {
-            selectedSkillIds.push("user:" + data.skill.id);
-          }
-          loadSkills();
-          closeSkillPicker();
-          window.alert(data.message || "Skill importiert.");
-        });
-      }
-      submit("");
+            activeDialog.setBusy(false);
+            if (selectedSkillIds.indexOf("user:" + data.skill.id) < 0) {
+              selectedSkillIds.push("user:" + data.skill.id);
+            }
+            loadSkills();
+            closeSkillPicker();
+            activeDialog.close();
+            window.OpenChatUI.showNotice(data.message || "Skill importiert.");
+          });
+        }
+        submit("", dialog);
+      });
     }
     function manageSkills() {
       xhr("GET", "/api/user/skills?surface=index", null, function (err, data) {
@@ -309,18 +324,50 @@
         var custom = (data.skills || []).filter(function (skill) {
           return String(skill.id).indexOf("user:") === 0;
         });
-        if (!custom.length) { window.alert("Deine Bibliothek enthält noch keine importierten Skills."); return; }
+        if (!custom.length) {
+          window.OpenChatUI.showNotice("Deine Bibliothek enthält noch keine importierten Skills.");
+          return;
+        }
         var choices = [];
-        for (var i = 0; i < custom.length; i++) choices.push(custom[i].id.replace("user:", "") + " – " + custom[i].name);
-        var selected = window.prompt("Zum Löschen die Skill-ID eingeben:\n" + choices.join("\n"));
-        if (!selected || !/^\d+$/.test(selected.trim())) return;
-        xhr("DELETE", "/api/user/skills/" + selected.trim(), null, function (deleteErr) {
-          if (deleteErr) { showErr(deleteErr); return; }
-          selectedSkillIds = selectedSkillIds.filter(function (id) {
-            return id !== "user:" + selected.trim();
+        for (var i = 0; i < custom.length; i++) {
+          choices.push({
+            value: custom[i].id.replace("user:", ""),
+            label: custom[i].name
           });
-          saveChatSkillSelection();
-          loadSkills();
+        }
+        window.OpenChatUI.openFormDialog({
+          title: "Skills verwalten",
+          description: "Wähle einen importierten Skill aus, den du aus deiner Bibliothek entfernen möchtest.",
+          fields: [{ id: "skill_id", label: "Importierter Skill", type: "select", options: choices }],
+          submitLabel: "Weiter"
+        }, function (values, dialog) {
+          var selected = values.skill_id;
+          var skillName = "";
+          for (var index = 0; index < custom.length; index++) {
+            if (custom[index].id.replace("user:", "") === selected) {
+              skillName = custom[index].name;
+              break;
+            }
+          }
+          dialog.close();
+          window.OpenChatUI.confirm({
+            title: "Skill löschen?",
+            description: "„" + skillName + "“ wird aus deiner Skill-Bibliothek entfernt.",
+            confirmLabel: "Skill löschen"
+          }, function (confirmDialog) {
+            confirmDialog.setBusy(true);
+            xhr("DELETE", "/api/user/skills/" + encodeURIComponent(selected), null, function (deleteErr) {
+              confirmDialog.setBusy(false);
+              if (deleteErr) { confirmDialog.setError(deleteErr); return; }
+              selectedSkillIds = selectedSkillIds.filter(function (id) {
+                return id !== "user:" + selected;
+              });
+              saveChatSkillSelection();
+              loadSkills();
+              confirmDialog.close();
+              window.OpenChatUI.showNotice("Skill gelöscht.");
+            });
+          });
         });
       });
     }
@@ -618,12 +665,20 @@
         del.innerHTML = ICONS.x;
         del.onclick = function (ev) {
           if (ev && ev.stopPropagation) { ev.stopPropagation(); }
-          if (!window.confirm("Chat \u201e" + chat.title + "\u201c wirklich l\u00f6schen?")) { return; }
-          if (streaming && currentChat === chat.id) { stopStream(); }
-          xhr("DELETE", "/api/chats/" + chat.id, null, function (err) {
-            if (err) { showErr(err); return; }
-            if (currentChat === chat.id) { newChatView(); }
-            loadChats();
+          window.OpenChatUI.confirm({
+            title: "Chat löschen?",
+            description: "„" + chat.title + "“ wird dauerhaft gelöscht.",
+            confirmLabel: "Chat löschen"
+          }, function (dialog) {
+            dialog.setBusy(true);
+            if (streaming && currentChat === chat.id) { stopStream(); }
+            xhr("DELETE", "/api/chats/" + chat.id, null, function (err) {
+              dialog.setBusy(false);
+              if (err) { dialog.setError(err); return; }
+              dialog.close();
+              if (currentChat === chat.id) { newChatView(); }
+              loadChats();
+            });
           });
         };
         item.appendChild(del);

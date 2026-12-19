@@ -824,29 +824,51 @@
     saveChatSkillSelection();
   }
   function importSkill() {
-    var repo = window.prompt("Öffentlicher GitHub-Link zu einem Repository mit SKILL.md:");
-    if (!repo) return;
-    function submit(path) {
-      xhr("POST", "/api/user/skills/import", { github_url: repo, skill_path: path || "" }, function (err, data) {
-        if (err) {
-          var message = data && data.error ? data.error : err;
-          var choices = message.match(/Mehrere Skills gefunden\. Bitte einen Pfad auswählen: (.+)/);
-          if (choices) {
-            var selected = window.prompt("Mehrere SKILL.md-Dateien gefunden. Bitte Pfad eingeben:\n" + choices[1]);
-            if (selected) submit(selected.trim());
+    window.OpenChatUI.prompt({
+      title: "GitHub-Skill hinzufügen",
+      description: "Importiere eine SKILL.md aus einem öffentlichen GitHub-Repository.",
+      label: "GitHub-Repository-URL",
+      type: "url",
+      placeholder: "https://github.com/besitzer/repository",
+      submitLabel: "Repository prüfen"
+    }, function (repo, dialog) {
+      function submit(path, activeDialog) {
+        activeDialog.setBusy(true);
+        xhr("POST", "/api/user/skills/import", {
+          github_url: repo, skill_path: path || ""
+        }, function (err, data) {
+          if (err) {
+            var message = data && data.error ? data.error : err;
+            var choices = message.match(/Mehrere Skills gefunden\. Bitte einen Pfad auswählen: (.+)/);
+            if (choices) {
+              activeDialog.setBusy(false);
+              activeDialog.close();
+              window.OpenChatUI.prompt({
+                title: "Skill-Datei auswählen",
+                description: "In diesem Repository wurden mehrere Skills gefunden: " + choices[1],
+                label: "Pfad zur SKILL.md",
+                placeholder: "z. B. skills/mein-skill/SKILL.md",
+                submitLabel: "Skill importieren"
+              }, function (selected, pathDialog) {
+                submit(selected.trim(), pathDialog);
+              });
+              return;
+            }
+            activeDialog.setBusy(false);
+            activeDialog.setError(message);
             return;
           }
-          setStatus(message);
-          return;
-        }
-        var skillId = "user:" + data.skill.id;
-        if (state.skillIds.indexOf(skillId) < 0) state.skillIds.push(skillId);
-        loadSkills(state.userId);
-        closeSkillPicker();
-        setStatus(data.message || "Skill importiert.");
-      });
-    }
-    submit("");
+          activeDialog.setBusy(false);
+          var skillId = "user:" + data.skill.id;
+          if (state.skillIds.indexOf(skillId) < 0) state.skillIds.push(skillId);
+          loadSkills(state.userId);
+          closeSkillPicker();
+          activeDialog.close();
+          window.OpenChatUI.showNotice(data.message || "Skill importiert.");
+        });
+      }
+      submit("", dialog);
+    });
   }
   function loadChatHistory() {
     var restoreId = state.chatId;

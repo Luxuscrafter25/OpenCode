@@ -3,6 +3,7 @@ import http.client
 import io
 import json
 import os
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -52,6 +53,57 @@ class UnifiedAppRoutingTests(unittest.TestCase):
             return status, value
         finally:
             connection.close()
+
+    def test_profile_response_instructions_migrate_persist_and_reach_each_ai_surface(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = os.path.join(directory, "chat.db")
+            connection = sqlite3.connect(database)
+            connection.execute(
+                "CREATE TABLE user_profiles("
+                "user_id INTEGER PRIMARY KEY,display_name TEXT NOT NULL DEFAULT '',"
+                "memory_text TEXT NOT NULL DEFAULT '',personalization_enabled INTEGER NOT NULL DEFAULT 0,"
+                "updated_at REAL NOT NULL)"
+            )
+            connection.close()
+            with mock.patch.object(server, "DB_PATH", database):
+                server.init_db()
+                status, result = server.user_feature_post(7, "/api/user/profile", {
+                    "display_name": "Alex",
+                    "memory_text": "Wird ohne Einwilligung entfernt.",
+                    "response_instructions": "Antworte auf Deutsch und in kurzen Absätzen.",
+                    "personalization_enabled": False,
+                })
+                self.assertEqual(status, 200)
+                self.assertEqual(result["profile"]["memory_text"], "")
+                self.assertEqual(
+                    result["profile"]["response_instructions"],
+                    "Antworte auf Deutsch und in kurzen Absätzen.",
+                )
+                for surface in ("index", "learn", "code"):
+                    with self.subTest(surface=surface):
+                        prompt = server.personalization_prompt(7, surface)
+                        self.assertIn("Antworte auf Deutsch und in kurzen Absätzen.", prompt)
+                history = [{"role": "system", "content": "Basisanweisung"}]
+                server._apply_code_preferences(history, 7)
+                server._apply_code_preferences(history, 7)
+                self.assertEqual(history[0]["content"].count("<response-style>"), 1)
+
+                status, result = server.user_feature_post(7, "/api/user/profile", {
+                    "display_name": "Alex",
+                    "personalization_enabled": False,
+                })
+                self.assertEqual(status, 200)
+                self.assertEqual(
+                    result["profile"]["response_instructions"],
+                    "Antworte auf Deutsch und in kurzen Absätzen.",
+                )
+
+                status, result = server.user_feature_post(7, "/api/user/profile", {
+                    "response_instructions": "x" * 2001,
+                    "personalization_enabled": False,
+                })
+                self.assertEqual(status, 400)
+                self.assertIn("2.000", result["error"])
 
     def test_three_application_pages_are_served_on_one_listener(self):
         expected = (
@@ -313,7 +365,9 @@ class UnifiedAppRoutingTests(unittest.TestCase):
             os.makedirs(os.path.join(workspace, "cafe", "css"))
             database = os.path.join(directory, "code.db")
             with mock.patch.object(server, "CODE_DB_PATH", database), \
-                    mock.patch.object(server, "load_config", return_value={"CODE_DIR": workspace}):
+                    mock.patch.object(server, "load_config", return_value={"CODE_DIR": workspace}), \
+                    mock.patch.object(server, "DB_PATH", os.path.join(directory, "chat.db")):
+                server.init_db()
                 server.init_code_db()
                 chat_id, _ = server.code_start_chat(
                     "Create a cafe website", "test-model", "medium", "accept", user_id=7)
@@ -409,7 +463,10 @@ class UnifiedAppRoutingTests(unittest.TestCase):
                 server, "CODE_DB_PATH", os.path.join(directory, "code.db")
             ), mock.patch.object(
                 server, "load_config", return_value={"CODE_DIR": workspace}
+            ), mock.patch.object(
+                server, "DB_PATH", os.path.join(directory, "chat.db")
             ):
+                server.init_db()
                 server.init_code_db()
                 chat_id, history = server.code_start_chat(
                     "Create an HTML file", "test-model", "medium", "accept", user_id=7)

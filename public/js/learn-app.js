@@ -77,24 +77,17 @@
     apiRequest("GET", "/api/user/profile", undefined, function (error, data) {
       if (error || !data || !data.profile) { setStatus(error || "Profil konnte nicht geladen werden.", "error"); return; }
       profile = data.profile;
-      var name = window.prompt("Anzeigename (leer = Benutzername):", profile.display_name || "");
-      if (name === null) return;
-      var memory = window.prompt("Optionale Memory-Notiz (z. B. bevorzugte Sprache oder Lernstil, maximal 2.000 Zeichen):",
-        profile.memory_text || "");
-      if (memory === null) return;
-      var enabled = profile.personalization_enabled
-        ? window.confirm("Personalisierung ist aktiv. OK = aktiviert lassen, Abbrechen = deaktivieren und Feedback löschen.")
-        : window.confirm("Personalisierung freiwillig aktivieren? Antwortbewertungen werden dafür als Stilhinweise gespeichert.");
-      apiRequest("POST", "/api/user/profile", {
-        display_name: name, memory_text: memory, personalization_enabled: enabled
-      }, function (saveError, saved) {
-        if (saveError) { setStatus(saveError, "error"); return; }
-        profile = saved.profile;
-        $("authText").textContent = (profile.display_name || me.username) + " · Lernverläufe und Profil";
-        $("profileBtnLabel").textContent = profile.display_name || me.username;
-        window.alert(profile.personalization_enabled
-          ? "Personalisierung ist aktiviert. Du kannst sie jederzeit hier ausschalten."
-          : "Personalisierung ist deaktiviert; gespeichertes Feedback wurde gelöscht.");
+      window.OpenChatUI.openProfileDialog(profile, function (values, dialog) {
+        dialog.setBusy(true);
+        apiRequest("POST", "/api/user/profile", values, function (saveError, saved) {
+          dialog.setBusy(false);
+          if (saveError) { dialog.setError(saveError); return; }
+          profile = saved.profile;
+          $("authText").textContent = (profile.display_name || me.username) + " · Lernverläufe und Profil";
+          $("profileBtnLabel").textContent = profile.display_name || me.username;
+          dialog.setStatus("Profil gespeichert.", "success");
+          window.setTimeout(dialog.close, 650);
+        });
       });
     });
   }
@@ -191,29 +184,50 @@
     saveChatSkillSelection();
   }
   function importSkill() {
-    var repo = window.prompt("Öffentlicher GitHub-Link zu einem Repository mit SKILL.md:");
-    if (!repo) return;
-    function submit(path) {
-      apiRequest("POST", "/api/user/skills/import", { github_url: repo, skill_path: path || "" },
-        function (error, data) {
+    window.OpenChatUI.prompt({
+      title: "GitHub-Skill hinzufügen",
+      description: "Importiere eine SKILL.md aus einem öffentlichen GitHub-Repository.",
+      label: "GitHub-Repository-URL",
+      type: "url",
+      placeholder: "https://github.com/besitzer/repository",
+      submitLabel: "Repository prüfen"
+    }, function (repo, dialog) {
+      function submit(path, activeDialog) {
+        activeDialog.setBusy(true);
+        apiRequest("POST", "/api/user/skills/import", {
+          github_url: repo, skill_path: path || ""
+        }, function (error, data) {
           if (error) {
             var choices = error.match(/Mehrere Skills gefunden\. Bitte einen Pfad auswählen: (.+)/);
             if (choices) {
-              var selected = window.prompt("Mehrere SKILL.md-Dateien gefunden. Bitte Pfad eingeben:\n" + choices[1]);
-              if (selected) submit(selected.trim());
+              activeDialog.setBusy(false);
+              activeDialog.close();
+              window.OpenChatUI.prompt({
+                title: "Skill-Datei auswählen",
+                description: "In diesem Repository wurden mehrere Skills gefunden: " + choices[1],
+                label: "Pfad zur SKILL.md",
+                placeholder: "z. B. skills/mein-skill/SKILL.md",
+                submitLabel: "Skill importieren"
+              }, function (selected, pathDialog) {
+                submit(selected.trim(), pathDialog);
+              });
               return;
             }
-            setStatus(error, "error");
+            activeDialog.setBusy(false);
+            activeDialog.setError(error);
             return;
           }
+          activeDialog.setBusy(false);
           var skillId = "user:" + data.skill.id;
           if (selectedSkillIds.indexOf(skillId) < 0) selectedSkillIds.push(skillId);
           loadSkills();
           closeSkillPicker();
-          setStatus(data.message || "Skill importiert.");
+          activeDialog.close();
+          window.OpenChatUI.showNotice(data.message || "Skill importiert.");
         });
-    }
-    submit("");
+      }
+      submit("", dialog);
+    });
   }
   function saveLearningArtifact(chatId, messageId, title, kind, url, callback) {
     apiRequest("POST", "/api/user/artifacts", {
@@ -318,11 +332,19 @@
         remove.setAttribute("aria-label", "Lernchat löschen: " + (chat.title || "Neuer Lernchat"));
         remove.onclick = function (event) {
           event.stopPropagation();
-          if (!window.confirm("Diesen Lernchat dauerhaft löschen?")) return;
-          apiRequest("DELETE", "/api/lern/chats/" + encodeURIComponent(chat.id), undefined, function (error) {
-            if (error) { setStatus(error, "error"); return; }
-            if (Number(currentChatId) === Number(chat.id)) startNewChat();
-            loadLearnChats();
+          window.OpenChatUI.confirm({
+            title: "Lernchat löschen?",
+            description: "„" + (chat.title || "Neuer Lernchat") + "“ wird dauerhaft gelöscht.",
+            confirmLabel: "Lernchat löschen"
+          }, function (dialog) {
+            dialog.setBusy(true);
+            apiRequest("DELETE", "/api/lern/chats/" + encodeURIComponent(chat.id), undefined, function (error) {
+              dialog.setBusy(false);
+              if (error) { dialog.setError(error); return; }
+              dialog.close();
+              if (Number(currentChatId) === Number(chat.id)) startNewChat();
+              loadLearnChats();
+            });
           });
         };
         row.appendChild(open);

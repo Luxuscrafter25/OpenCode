@@ -909,3 +909,239 @@ body.openchat-ui-enabled .msg.user .creation-mode-label {
     transition-duration: .01ms !important;
   }
 }
+
+body.openchat-ui-enabled .openchat-form-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(0, 0, 0, .62);
+  animation: openchat-pop-in var(--motion-normal) var(--motion-ease) both;
+}
+
+body.openchat-ui-enabled .openchat-form-card {
+  width: min(520px, 100%);
+  max-height: min(88vh, 760px);
+  overflow: auto;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+body.openchat-ui-enabled .openchat-form-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+body.openchat-ui-enabled .openchat-form-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -.02em;
+}
+
+body.openchat-ui-enabled .openchat-form-close {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg2);
+  color: var(--muted);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+body.openchat-ui-enabled .openchat-form-close:hover {
+  color: var(--text);
+}
+
+body.openchat-ui-enabled .openchat-form-description {
+  margin: 10px 0 18px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+body.openchat-ui-enabled .openchat-form {
+  display: grid;
+  gap: 15px;
+}
+
+body.openchat-ui-enabled .openchat-form-field {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+}
+
+body.openchat-ui-enabled .openchat-form-label {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+body.openchat-ui-enabled .openchat-form-control {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  transition: border-color var(--motion-fast) var(--motion-ease),
+    box-shadow var(--motion-fast) var(--motion-ease);
+}
+
+body.openchat-ui-enabled textarea.openchat-form-control {
+  min-height: 92px;
+  resize: vertical;
+}
+
+body.openchat-ui-enabled .openchat-form-control::placeholder {
+  color: var(--muted);
+  opacity: .8;
+}
+
+body.openchat-ui-enabled .openchat-form-control:focus {
+  border-color: var(--accent);
+  outline: 0;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+body.openchat-ui-enabled .openchat-form-help,
+body.openchat-ui-enabled .openchat-form-check small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+body.openchat-ui-enabled .openchat-form-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+body.openchat-ui-enabled .openchat-form-check input {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+body.openchat-ui-enabled .openchat-form-check-copy {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+body.openchat-ui-enabled .openchat-form-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+body.openchat-ui-enabled .openchat-form-status.error {
+  color: var(--danger, #e57368);
+}
+
+body.openchat-ui-enabled .openchat-form-status.success {
+  color: #8dbb98;
+}
+
+body.openchat-ui-enabled .openchat-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+body.openchat-ui-enabled .openchat-form-actions button {
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease),
+    opacity var(--motion-fast) var(--motion-ease);
+}
+
+body.openchat-ui-enabled .openchat-form-secondary {
+  background: transparent;
+  color: var(--muted);
+}
+
+body.openchat-ui-enabled .openchat-form-secondary:hover {
+  background: var(--bg2);
+  color: var(--text);
+}
+
+body.openchat-ui-enabled .openchat-form-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+body.openchat-ui-enabled .openchat-form-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+body.openchat-ui-enabled .openchat-form-actions button:disabled,
+body.openchat-ui-enabled .openchat-form-close:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+
+body.openchat-ui-enabled .openchat-notice {
+  position: fixed;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  z-index: 1500;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  line-height: 1.45;
+  animation: openchat-pop-in var(--motion-normal) var(--motion-ease) both;
+}
+
+body.openchat-ui-enabled .openchat-notice.error {
+  border-color: var(--danger, #e57368);
+}
+
+@media (max-width: 520px) {
+  body.openchat-ui-enabled .openchat-form-backdrop {
+    align-items: flex-end;
+    padding: 8px;
+  }
+
+  body.openchat-ui-enabled .openchat-form-card {
+    max-height: 88vh;
+    padding: 18px;
+    border-radius: 16px;
+  }
+}
