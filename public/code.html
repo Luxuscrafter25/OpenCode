@@ -20,6 +20,8 @@
   <div class="side-section">
     <div class="side-label">Sitzungen</div>
     <div id="sessionList"><div class="session-empty">Gespeicherte Sitzungen werden geladen …</div></div>
+    <div class="side-label website-artifact-label">Artefakte</div>
+    <div id="websiteArtifactList"><div class="session-empty">Noch keine Website-Artefakte.</div></div>
   </div>
   <div class="side-footer"><div id="workspaceLabel">Lokal gespeichert</div><a href="/?view=account">Konto und Einstellungen</a></div>
 </aside>
@@ -57,6 +59,29 @@
     <input id="skillSearch" class="skill-search" type="search" placeholder="Skills durchsuchen …" aria-label="Skills durchsuchen">
     <div id="skillList" class="skill-list" role="group" aria-label="Verfügbare Skills"></div>
     <div class="skill-modal-footer"><span id="skillCount">0 Skills aktiv</span><button id="skillDone" type="button">Fertig</button></div>
+  </section>
+</div>
+<div id="websiteArtifactModal" class="website-artifact-backdrop" hidden>
+  <section class="website-artifact-modal" role="dialog" aria-modal="true" aria-labelledby="websiteArtifactTitle">
+    <header class="website-artifact-header">
+      <div class="website-artifact-heading">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4.5 7.7 7.5 4.4 7.5-4.4M12 12v9"/></svg>
+        <h2 id="websiteArtifactTitle">Artefakte</h2>
+      </div>
+      <button id="websiteArtifactClose" class="website-artifact-close" type="button" aria-label="Artefakt schließen" title="Schließen">×</button>
+    </header>
+    <div class="website-artifact-tabs" role="tablist" aria-label="Website-Artefakt Ansicht">
+      <button id="websitePreviewTab" type="button" role="tab" aria-selected="true">Vorschau</button>
+      <button id="websiteCodeTab" type="button" role="tab" aria-selected="false">Code</button>
+    </div>
+    <div id="websitePreviewPanel" class="website-preview-panel" role="tabpanel">
+      <iframe id="websitePreviewFrame" title="Website-Vorschau" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+    </div>
+    <div id="websiteCodePanel" class="website-code-panel" role="tabpanel" hidden>
+      <div id="websiteCodeFiles" class="website-code-files" role="tablist" aria-label="Website-Dateien"></div>
+      <pre class="website-code-source"><code id="websiteCodeSource"></code></pre>
+    </div>
+    <p id="websiteArtifactStatus" class="website-artifact-status" role="status" aria-live="polite"></p>
   </section>
 </div>
 </div>

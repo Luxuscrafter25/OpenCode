@@ -18,6 +18,7 @@ import http.client
 import ipaddress
 import io
 import json
+import mimetypes
 import os
 import re
 import secrets
@@ -926,6 +927,9 @@ CODE_SYSTEM_TPL = ("Du bist Claude Code auf einem Raspberry Pi (Linux). Arbeitsv
                    "Keine destruktiven oder externen Aktionen ohne ausdrückliche Zustimmung. "
                    "Für Office-Dateien nutze python-docx (.docx), python-pptx (.pptx) und openpyxl (.xlsx). "
                    "Erzeuge Binärdateien mit einem Python-Skript per bash im Arbeitsverzeichnis, nicht mit write/edit. "
+                   "Bei Website-Aufgaben erstelle eine tatsächlich lauffähige Website im Arbeitsverzeichnis, "
+                   "mit einer HTML-Einstiegsdatei (bevorzugt index.html) und allen benötigten CSS-/JS-Dateien. "
+                   "Gib den Website-Code nicht nur als Antwortblock aus; speichere ihn mit write/edit als Dateien. "
                    "Prüfe zuerst die vorhandenen Projektdateien und Abhängigkeiten; installiere nichts ohne Zustimmung. "
                    "Nutze für Word Überschriften/Tabellen, für PowerPoint kurze Folien mit Stichpunkten, "
                    "für Excel beschriftete Spalten, passende Formeln und sinnvolle Formatierung. "
@@ -2082,8 +2086,19 @@ def init_code_db():
             reasoning TEXT NOT NULL DEFAULT '',
             events TEXT NOT NULL DEFAULT '[]',
             created_at REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS code_artifacts(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            chat_id TEXT NOT NULL REFERENCES code_chats(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            root_path TEXT NOT NULL DEFAULT '',
+            entry_path TEXT NOT NULL,
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL,
+            UNIQUE(user_id,chat_id,root_path));
         CREATE INDEX IF NOT EXISTS idx_code_messages_chat ON code_messages(chat_id);
         CREATE INDEX IF NOT EXISTS idx_code_chats_updated ON code_chats(updated_at);
+        CREATE INDEX IF NOT EXISTS idx_code_artifacts_owner ON code_artifacts(user_id,updated_at DESC);
         """)
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(code_chats)")}
         if "user_id" not in columns:
@@ -3855,6 +3870,237 @@ def code_safe_path(p):
     return target
 
 
+CODE_ARTIFACT_SOURCE_EXTENSIONS = {
+    ".html", ".htm", ".css", ".js", ".mjs", ".json", ".txt", ".md",
+    ".svg", ".ts", ".tsx", ".jsx", ".vue", ".svelte", ".yaml", ".yml",
+}
+CODE_ARTIFACT_PREVIEW_EXTENSIONS = {
+    ".html", ".htm", ".css", ".js", ".mjs", ".json", ".svg", ".png",
+    ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".woff", ".woff2", ".ttf",
+}
+CODE_ARTIFACT_IGNORED_DIRS = {
+    ".git", ".hg", ".svn", "node_modules", ".venv", "venv", "__pycache__",
+}
+
+
+def _code_artifact_row(user_id, artifact_id):
+    conn = code_db()
+    try:
+        row = conn.execute(
+            "SELECT id,user_id,chat_id,title,root_path,entry_path,created_at,updated_at "
+            "FROM code_artifacts WHERE id=? AND user_id=?",
+            (artifact_id, user_id),
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def code_list_artifacts(user_id):
+    conn = code_db()
+    try:
+        rows = conn.execute(
+            "SELECT id,chat_id,title,root_path,entry_path,created_at,updated_at "
+            "FROM code_artifacts WHERE user_id=? ORDER BY updated_at DESC LIMIT 200",
+            (user_id,),
+        ).fetchall()
+        artifacts = [dict(row) for row in rows]
+        for artifact in artifacts:
+            artifact["preview_url"] = _code_artifact_preview_url(artifact)
+        return artifacts
+    finally:
+        conn.close()
+
+
+def _code_artifact_preview_url(artifact):
+    entry_relative = os.path.relpath(
+        artifact["entry_path"], artifact["root_path"] or ".").replace(os.sep, "/")
+    return "/api/code/artifacts/%d/files/%s" % (
+        artifact["id"], quote(entry_relative, safe="/"),
+    )
+
+
+def _code_artifact_file_path(artifact, relative_path):
+    if not relative_path or "\\" in relative_path or "\x00" in relative_path:
+        return None
+    relative_path = unquote(relative_path).replace("\\", "/")
+    if relative_path.startswith("/"):
+        return None
+    root_path = artifact["root_path"].replace("\\", "/").strip("/")
+    joined = os.path.normpath(os.path.join(root_path, relative_path))
+    joined = joined.replace(os.sep, "/")
+    if joined == ".." or joined.startswith("../") or os.path.isabs(joined):
+        return None
+    if root_path and joined != root_path and not joined.startswith(root_path + "/"):
+        return None
+    full_path = code_safe_path(joined)
+    if not full_path or not os.path.isfile(full_path):
+        return None
+    root_full_path = code_safe_path(root_path or ".")
+    try:
+        inside_root = (
+            os.path.normcase(os.path.commonpath([root_full_path, full_path]))
+            == os.path.normcase(root_full_path)
+        )
+    except (TypeError, ValueError):
+        inside_root = False
+    if not inside_root:
+        return None
+    return full_path
+
+
+def code_artifact_source(user_id, artifact_id):
+    artifact = _code_artifact_row(user_id, artifact_id)
+    if not artifact:
+        return None
+    root = code_safe_path(artifact["root_path"] or ".")
+    if not root or not os.path.isdir(root):
+        return None
+    files = []
+    total_bytes = 0
+    for current, dirs, names in os.walk(root, followlinks=False):
+        dirs[:] = sorted(name for name in dirs if name not in CODE_ARTIFACT_IGNORED_DIRS)
+        for name in sorted(names):
+            relative_to_root = os.path.relpath(os.path.join(current, name), root).replace(os.sep, "/")
+            full_path = _code_artifact_file_path(artifact, relative_to_root)
+            if not full_path or os.path.splitext(name)[1].lower() not in CODE_ARTIFACT_SOURCE_EXTENSIONS:
+                continue
+            try:
+                size = os.path.getsize(full_path)
+                if size > 2 * 1024 * 1024 or total_bytes + size > 3 * 1024 * 1024:
+                    continue
+                with open(full_path, "r", encoding="utf-8") as source_file:
+                    content = source_file.read()
+            except (OSError, UnicodeError):
+                continue
+            relative = os.path.relpath(full_path, code_dir()).replace(os.sep, "/")
+            files.append({"path": relative, "content": content})
+            total_bytes += size
+            if len(files) >= 80:
+                break
+        if len(files) >= 80:
+            break
+    files.sort(key=lambda item: (item["path"] != artifact["entry_path"], item["path"].casefold()))
+    artifact["files"] = files
+    artifact["preview_url"] = _code_artifact_preview_url(artifact)
+    return artifact
+
+
+def code_artifact_preview_file(user_id, artifact_id, relative_path):
+    artifact = _code_artifact_row(user_id, artifact_id)
+    if not artifact:
+        return None
+    file_path = _code_artifact_file_path(artifact, relative_path)
+    if not file_path or os.path.splitext(file_path)[1].lower() not in CODE_ARTIFACT_PREVIEW_EXTENSIONS:
+        return None
+    try:
+        if os.path.getsize(file_path) > 5 * 1024 * 1024:
+            return None
+        with open(file_path, "rb") as source_file:
+            body = source_file.read(5 * 1024 * 1024 + 1)
+    except OSError:
+        return None
+    if len(body) > 5 * 1024 * 1024:
+        return None
+    mime, _ = mimetypes.guess_type(file_path)
+    if not mime:
+        mime = "application/octet-stream"
+    if mime.startswith("text/") or mime in ("application/javascript", "application/json", "image/svg+xml"):
+        mime += "; charset=utf-8"
+    return body, mime, os.path.splitext(file_path)[1].lower() in (".html", ".htm")
+
+
+def _code_artifact_title(entry_path, content):
+    match = re.search(r"<title\b[^>]*>(.*?)</title\s*>", content, re.IGNORECASE | re.DOTALL)
+    title = re.sub(r"\s+", " ", match.group(1)).strip() if match else ""
+    title = re.sub(r"<[^>]*>", "", title)
+    title = title[:160]
+    return title or os.path.splitext(os.path.basename(entry_path))[0].replace("-", " ").title()
+
+
+def code_sync_website_artifact(sess):
+    user_id = sess.get("user_id")
+    chat_id = sess.get("chat_id")
+    if user_id is None or not chat_id:
+        return None
+    changed = []
+    for raw_path in sess.get("changed_files", []):
+        full_path = code_safe_path(raw_path)
+        if full_path and os.path.isfile(full_path):
+            relative = os.path.relpath(full_path, code_dir()).replace(os.sep, "/")
+            changed.append(relative)
+    if not changed:
+        return None
+
+    conn = code_db()
+    try:
+        existing_rows = conn.execute(
+            "SELECT id,root_path,entry_path FROM code_artifacts "
+            "WHERE user_id=? AND chat_id=?",
+            (user_id, chat_id),
+        ).fetchall()
+        candidates = []
+        for relative in changed:
+            if os.path.splitext(relative)[1].lower() not in (".html", ".htm"):
+                continue
+            full_path = code_safe_path(relative)
+            if not full_path:
+                continue
+            try:
+                if os.path.getsize(full_path) > 2 * 1024 * 1024:
+                    continue
+                with open(full_path, "r", encoding="utf-8") as source_file:
+                    content = source_file.read()
+            except (OSError, UnicodeError):
+                continue
+            if not re.search(r"<\s*(?:!doctype|html|head|body)\b", content, re.IGNORECASE):
+                continue
+            candidates.append((relative, content))
+
+        chosen = None
+        if candidates:
+            preferred_roots = {row["root_path"] for row in existing_rows}
+            candidates.sort(key=lambda item: (
+                os.path.dirname(item[0]).replace(os.sep, "/") not in preferred_roots,
+                os.path.basename(item[0]).casefold() not in ("index.html", "index.htm"),
+                item[0].count("/"),
+                item[0].casefold(),
+            ))
+            chosen = candidates[0]
+            entry_path, content = chosen
+            root_path = os.path.dirname(entry_path).replace(os.sep, "/")
+            title = _code_artifact_title(entry_path, content)
+            now = time.time()
+            with conn:
+                conn.execute(
+                    "INSERT INTO code_artifacts(user_id,chat_id,title,root_path,entry_path,created_at,updated_at) "
+                    "VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,chat_id,root_path) DO UPDATE SET "
+                    "title=excluded.title,entry_path=excluded.entry_path,updated_at=excluded.updated_at",
+                    (user_id, chat_id, title, root_path, entry_path, now, now),
+                )
+                row = conn.execute(
+                    "SELECT id,chat_id,title,root_path,entry_path,created_at,updated_at "
+                    "FROM code_artifacts WHERE user_id=? AND chat_id=? AND root_path=?",
+                    (user_id, chat_id, root_path),
+                ).fetchone()
+            return dict(row)
+
+        changed_set = set(changed)
+        for row in existing_rows:
+            root_path = row["root_path"]
+            if any(not root_path or path == root_path or path.startswith(root_path + "/")
+                   for path in changed_set):
+                with conn:
+                    conn.execute(
+                        "UPDATE code_artifacts SET updated_at=? WHERE id=? AND user_id=?",
+                        (time.time(), row["id"], user_id),
+                    )
+                return _code_artifact_row(user_id, row["id"])
+        return None
+    finally:
+        conn.close()
+
+
 def code_load_project_instructions():
     sections = []
     remaining = 24000
@@ -4028,8 +4274,9 @@ def code_run_tool(call):
         os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
         with open(p, "w", encoding="utf-8") as f:
             f.write(content)
-        return {"ok": True, "out": "Geschrieben: " + os.path.relpath(p, code_dir()),
-                "diff": code_make_diff(old, content, os.path.relpath(p, code_dir()))}
+        relative = os.path.relpath(p, code_dir()).replace(os.sep, "/")
+        return {"ok": True, "out": "Geschrieben: " + relative, "path": relative,
+                "diff": code_make_diff(old, content, relative)}
     if kind == "edit":
         p = code_safe_path(str(call.get("path", "")))
         if not p or not os.path.isfile(p):
@@ -4048,8 +4295,9 @@ def code_run_tool(call):
         new = old.replace(oldpart, newpart, 1)
         with open(p, "w", encoding="utf-8") as f:
             f.write(new)
-        return {"ok": True, "out": "Bearbeitet: " + os.path.relpath(p, code_dir()),
-                "diff": code_make_diff(old, new, os.path.relpath(p, code_dir()))}
+        relative = os.path.relpath(p, code_dir()).replace(os.sep, "/")
+        return {"ok": True, "out": "Bearbeitet: " + relative, "path": relative,
+                "diff": code_make_diff(old, new, relative)}
     return {"ok": False, "out": "Unbekanntes Werkzeug: " + kind}
 
 
@@ -4223,11 +4471,17 @@ def code_agent_loop(sess, write):
                     continue
             res = code_run_tool(call)
             write({"type": "tool_out", "text": res["out"], "bad": not res["ok"]})
+            if res["ok"] and res.get("path"):
+                sess.setdefault("changed_files", []).append(res["path"])
             if res.get("diff") and res["diff"]["lines"]:
                 write({"type": "tool_diff", "path": res["diff"]["path"], "lines": res["diff"]["lines"]})
             results.append("Werkzeug " + kl + " (" + detail + "): " +
                            ("OK\n" if res["ok"] else "FEHLER\n") + res["out"])
         sess["hist"].append({"role": "user", "content": "Werkzeug-Ergebnisse:\n" + "\n\n".join(results)})
+    if not sess.get("stop"):
+        artifact = code_sync_website_artifact(sess)
+        if artifact:
+            write({"type": "artifact", "artifact": artifact})
     write({"type": "done"})
 
 
@@ -6395,6 +6649,46 @@ class CodeHandler(BaseHTTPRequestHandler):
             if parsed.path == "/api/code/me":
                 self._send_json(200, {"user": user})
                 return
+            if parsed.path == "/api/code/artifacts":
+                self._send_json(200, {"artifacts": code_list_artifacts(user["id"])})
+                return
+            artifact_match = re.fullmatch(r"/api/code/artifacts/(\d+)", parsed.path)
+            if artifact_match:
+                artifact = code_artifact_source(user["id"], int(artifact_match.group(1)))
+                if not artifact:
+                    self._send_json(404, {"error": "Website-Artefakt nicht gefunden."})
+                    return
+                self._send_json(200, {"artifact": artifact})
+                return
+            file_match = re.fullmatch(r"/api/code/artifacts/(\d+)/files/(.+)", parsed.path)
+            if file_match:
+                file_result = code_artifact_preview_file(
+                    user["id"], int(file_match.group(1)), file_match.group(2))
+                if not file_result:
+                    self._send_json(404, {"error": "Artefakt-Datei nicht gefunden."})
+                    return
+                body, content_type, is_html = file_result
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                if is_html:
+                    self.send_header(
+                        "Content-Security-Policy",
+                        "sandbox allow-scripts; default-src 'self' https: data: blob:; "
+                        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; "
+                        "style-src 'self' 'unsafe-inline' https:; "
+                        "img-src 'self' https: data: blob:; font-src 'self' https: data:; "
+                        "connect-src 'self' https:; form-action 'none'; object-src 'none'; "
+                        "base-uri 'self'; frame-ancestors 'self'",
+                    )
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                return
             if parsed.path.startswith("/api/user/"):
                 feature = user_feature_get(user["id"], parsed.path, qs)
                 if feature:
@@ -6580,7 +6874,8 @@ class CodeHandler(BaseHTTPRequestHandler):
                         "effort": effort, "mode": mode, "hist": history,
                         "perms": {}, "stop": False, "started": False,
                         "ui_events": [], "assistant_text": "",
-                        "assistant_reasoning": "", "chat_saved": False}
+                        "assistant_reasoning": "", "changed_files": [],
+                        "chat_saved": False}
                 self._send_json(200, {"stream_id": sid, "chat_id": chat_id})
                 return
             if parsed.path == "/api/code/approve":

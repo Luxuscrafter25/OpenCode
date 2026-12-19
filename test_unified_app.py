@@ -39,6 +39,18 @@ class UnifiedAppRoutingTests(unittest.TestCase):
         finally:
             connection.close()
 
+    def response_header(self, path, header_name, headers=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            connection.request("GET", path, headers=headers or {})
+            response = connection.getresponse()
+            status = response.status
+            value = response.getheader(header_name)
+            response.read()
+            return status, value
+        finally:
+            connection.close()
+
     def test_three_application_pages_are_served_on_one_listener(self):
         expected = (
             ("/", b"<title>OpenChat</title>"),
@@ -247,6 +259,137 @@ class UnifiedAppRoutingTests(unittest.TestCase):
         self.assertIn("Nicht angemeldet", learn[2].decode("utf-8"))
         self.assertEqual(code[0], 401)
         self.assertIn("Bitte melde dich zuerst", code[2].decode("utf-8"))
+
+    def test_code_website_files_are_saved_as_owned_previewable_artifacts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = os.path.join(directory, "workspace")
+            os.makedirs(os.path.join(workspace, "cafe", "css"))
+            database = os.path.join(directory, "code.db")
+            with mock.patch.object(server, "CODE_DB_PATH", database), \
+                    mock.patch.object(server, "load_config", return_value={"CODE_DIR": workspace}):
+                server.init_code_db()
+                chat_id, _ = server.code_start_chat(
+                    "Create a cafe website", "test-model", "medium", "accept", user_id=7)
+                html_path = os.path.join(workspace, "cafe", "index.html")
+                css_path = os.path.join(workspace, "cafe", "css", "style.css")
+                with open(html_path, "w", encoding="utf-8") as website:
+                    website.write(
+                        "<!doctype html><html><head><title>Cafe Aroma</title>"
+                        "<link rel='stylesheet' href='css/style.css'></head><body>"
+                        "<h1>Welcome</h1></body></html>")
+                with open(css_path, "w", encoding="utf-8") as stylesheet:
+                    stylesheet.write("body { color: #333; }")
+                artifact = server.code_sync_website_artifact({
+                    "user_id": 7,
+                    "chat_id": chat_id,
+                    "changed_files": ["cafe/index.html"],
+                })
+                self.assertIsNotNone(artifact)
+                self.assertEqual(artifact["title"], "Cafe Aroma")
+                self.assertEqual(artifact["entry_path"], "cafe/index.html")
+                listed = server.code_list_artifacts(7)
+                self.assertEqual(len(listed), 1)
+                artifact_id = artifact["id"]
+
+                origin = "http://127.0.0.1:%d" % self.port
+                headers = {
+                    "Cookie": "pi_chat_session=test-token",
+                    "Origin": origin,
+                }
+                with mock.patch.object(
+                    server, "user_for_token", return_value={"id": 7, "username": "test"}
+                ):
+                    status, _, body = self.request(
+                        "GET", "/api/code/artifacts/%d" % artifact_id, headers=headers)
+                    self.assertEqual(status, 200)
+                    payload = json.loads(body.decode("utf-8"))["artifact"]
+                    self.assertIn("Welcome", next(
+                        file["content"] for file in payload["files"]
+                        if file["path"] == "cafe/index.html"))
+                    self.assertIn("/files/index.html", payload["preview_url"])
+
+                    status, content_type, preview = self.request(
+                        "GET", payload["preview_url"], headers=headers)
+                    self.assertEqual(status, 200)
+                    self.assertTrue(content_type.startswith("text/html"))
+                    self.assertIn(b"Cafe Aroma", preview)
+                    status, csp = self.response_header(
+                        payload["preview_url"], "Content-Security-Policy", headers=headers)
+                    self.assertEqual(status, 200)
+                    self.assertIn("sandbox allow-scripts", csp)
+                    status, content_type, stylesheet = self.request(
+                        "GET", "/api/code/artifacts/%d/files/css/style.css" % artifact_id,
+                        headers=headers)
+                    self.assertEqual(status, 200)
+                    self.assertTrue(content_type.startswith("text/css"))
+                    self.assertIn(b"color: #333", stylesheet)
+
+                    with mock.patch.object(
+                        server, "user_for_token", return_value={"id": 8, "username": "other"}
+                    ):
+                        denied = self.request(
+                            "GET", "/api/code/artifacts/%d" % artifact_id,
+                            headers={"Cookie": "pi_chat_session=other"})
+                        self.assertEqual(denied[0], 404)
+                    escaped = self.request(
+                        "GET", "/api/code/artifacts/%d/files/../outside.js" % artifact_id,
+                        headers=headers)
+                    self.assertEqual(escaped[0], 404)
+
+                self.assertIsNone(server.code_artifact_source(8, artifact_id))
+
+    def test_code_ui_exposes_preview_and_source_for_sandboxed_website_artifacts(self):
+        status, _, page = self.request("GET", "/code")
+        self.assertEqual(status, 200)
+        self.assertIn(b'id="websiteArtifactModal"', page)
+        self.assertIn(b'id="websitePreviewTab"', page)
+        self.assertIn(b'id="websiteCodeTab"', page)
+        self.assertIn(b'sandbox="allow-scripts"', page)
+        status, _, script = self.request("GET", "/js/code-app.js")
+        self.assertEqual(status, 200)
+        self.assertIn(b"/api/code/artifacts", script)
+        self.assertIn(b"Vorschau", script)
+        self.assertIn("Bei Website-Aufgaben", server.CODE_SYSTEM_TPL)
+
+    def test_code_agent_emits_saved_artifact_after_writing_website_entry_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = os.path.join(directory, "workspace")
+            os.makedirs(workspace)
+            with mock.patch.object(
+                server, "CODE_DB_PATH", os.path.join(directory, "code.db")
+            ), mock.patch.object(
+                server, "load_config", return_value={"CODE_DIR": workspace}
+            ):
+                server.init_code_db()
+                chat_id, history = server.code_start_chat(
+                    "Create a website", "test-model", "medium", "accept", user_id=7)
+                tool_text = "```tool\n%s\n```" % json.dumps({
+                    "tool": "write",
+                    "path": "site/index.html",
+                    "content": "<!doctype html><html><head><title>Generated</title></head><body>OK</body></html>",
+                })
+                sess = {
+                    "id": "test-stream",
+                    "chat_id": chat_id,
+                    "user_id": 7,
+                    "model": "test-model",
+                    "effort": "medium",
+                    "mode": "accept",
+                    "hist": history,
+                    "stop": False,
+                    "changed_files": [],
+                }
+                events = []
+                with mock.patch.object(
+                    server, "code_call_model", side_effect=[tool_text, "Website fertig."]
+                ):
+                    server.code_agent_loop(sess, events.append)
+
+                artifact_events = [event for event in events if event["type"] == "artifact"]
+                self.assertEqual(len(artifact_events), 1)
+                self.assertEqual(artifact_events[0]["artifact"]["title"], "Generated")
+                self.assertEqual(events[-1]["type"], "done")
+                self.assertEqual(len(server.code_list_artifacts(7)), 1)
 
     def test_same_origin_guard_rejects_cross_origin_mutations(self):
         status, _, body = self.request(

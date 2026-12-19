@@ -65,6 +65,9 @@
     userId: null,
     newSessionChosen: false,
     workspace: "code_workspace",
+    websiteArtifacts: [],
+    activeWebsiteArtifact: null,
+    artifactRequestSeq: 0,
     streaming: false,
     es: null,
     streamId: null,
@@ -194,6 +197,38 @@
     item.appendChild(pre);
     return pre;
   }
+  function isWebsiteRequest(text) {
+    return /website|webseite|web[\s-]*page|homepage|landing[\s-]*page|web[\s-]*app/i.test(text);
+  }
+  function websiteArtifactCard(artifact) {
+    var card = el("section", "website-artifact-card");
+    var icon = el("span", "website-artifact-card-icon");
+    icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4.5 7.7 7.5 4.4 7.5-4.4M12 12v9"/></svg>';
+    var copy = el("div", "website-artifact-card-copy");
+    copy.appendChild(el("span", "website-artifact-card-title", artifact.title || "Website"));
+    copy.appendChild(el("span", "website-artifact-card-path", artifact.entry_path || "index.html"));
+    var actions = el("div", "website-artifact-card-actions");
+    var preview = el("button", "", "Vorschau");
+    preview.type = "button";
+    preview.onclick = function () { openWebsiteArtifact(artifact.id, "preview"); };
+    var source = el("button", "", "Code");
+    source.type = "button";
+    source.onclick = function () { openWebsiteArtifact(artifact.id, "code"); };
+    actions.appendChild(preview);
+    actions.appendChild(source);
+    card.appendChild(icon);
+    card.appendChild(copy);
+    card.appendChild(actions);
+    return card;
+  }
+  function websiteArtifactProgress() {
+    var progress = el("div", "website-artifact-progress");
+    progress.setAttribute("role", "status");
+    progress.setAttribute("aria-live", "polite");
+    progress.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.64 5.64l2.12 2.12m8.48 8.48 2.12 2.12m0-12.72-2.12 2.12m-8.48 8.48-2.12 2.12"/><circle cx="12" cy="12" r="4"/></svg>';
+    progress.appendChild(document.createTextNode("Website wird erstellt. Vorschau und Code erscheinen hier nach Fertigstellung."));
+    return progress;
+  }
   function diffBox(parent, path, lines) {
     var d = el("div", "diff");
     d.appendChild(el("div", "df-head", path));
@@ -208,6 +243,16 @@
     ai.body.className = "";
     ai.body.innerHTML = renderMD(ai.text);
     bindCopies(ai.body);
+    if (ai.websiteProgress && ai.websiteProgress.parentNode) {
+      ai.websiteProgress.parentNode.removeChild(ai.websiteProgress);
+    }
+    if (ai.artifact) {
+      ai.body.appendChild(websiteArtifactCard(ai.artifact));
+    } else if (ai.websiteRequest) {
+      ai.body.appendChild(el("div", "website-artifact-status", ai.websiteFailed
+        ? "Die Website wurde nicht fertiggestellt; es wurde kein Artefakt gespeichert."
+        : "Es wurde keine HTML-Einstiegsdatei erstellt, daher ist kein Website-Artefakt verfügbar."));
+    }
   }
   function renderStoredAssistant(message) {
     var ai = newAI();
@@ -230,6 +275,8 @@
         outBox(curGroup._last, d.text, d.bad);
       } else if (d.type === "tool_diff") {
         diffBox((curGroup && curGroup._last) ? curGroup._last : ai.body, d.path, d.lines || []);
+      } else if (d.type === "artifact") {
+        ai.artifact = d.artifact;
       } else if (d.type === "error") {
         ai.text += (ai.text ? "\n\n" : "") + "Fehler: " + (d.message || "Unbekannter Fehler");
       }
@@ -379,6 +426,11 @@
     setSend(true);
     addUser(text);
     var ai = newAI();
+    ai.websiteRequest = isWebsiteRequest(text);
+    if (ai.websiteRequest) {
+      ai.websiteProgress = websiteArtifactProgress();
+      ai.msg.appendChild(ai.websiteProgress);
+    }
     var curGroup = null;
     state.finishStream = finish;
     xhr("POST", "/api/code/send", {
@@ -387,7 +439,9 @@
     }, function (err, data) {
       if (err) {
         state.streaming = false; state.finishStream = null; setSend(false); setStatus(err);
-        ai.body.innerHTML = '<p style="color:var(--deltx)">' + esc(err) + "</p>";
+        ai.websiteFailed = ai.websiteRequest;
+        ai.text = "Fehler: " + err;
+        finalizeAI(ai);
         return;
       }
       state.chatId = data.chat_id;
@@ -406,7 +460,10 @@
         handle(d);
       };
       es.onerror = function () {
-        if (state.streaming) { finish(); }
+        if (state.streaming) {
+          if (ai.websiteRequest && !ai.artifact) { ai.websiteFailed = true; }
+          finish();
+        }
       };
     }
     function handle(d) {
@@ -444,6 +501,10 @@
         toBottom();
         return;
       }
+      if (d.type === "artifact") {
+        ai.artifact = d.artifact;
+        return;
+      }
       if (d.type === "perm") {
         permBox(d.id, d.kindLabel, d.detail, function (allow) {
           xhr("POST", "/api/code/approve", { id: d.id, allow: allow }, function () {});
@@ -453,6 +514,7 @@
       if (d.type === "done") { finish(); return; }
       if (d.type === "error") {
         ai.text += (ai.text ? "\n\n" : "") + "Fehler: " + (d.message || "Fehler");
+        if (ai.websiteRequest && !ai.artifact) { ai.websiteFailed = true; }
         finish();
         return;
       }
@@ -466,6 +528,7 @@
       setSend(false);
       setStatus("");
       refreshChatList();
+      loadWebsiteArtifacts();
       toBottom();
     }
   }
@@ -506,6 +569,113 @@
         list.appendChild(item);
       })(state.chats[i]);
     }
+  }
+  function renderWebsiteArtifacts() {
+    var list = $("websiteArtifactList");
+    list.innerHTML = "";
+    if (!state.websiteArtifacts.length) {
+      list.appendChild(el("div", "session-empty", "Noch keine Website-Artefakte."));
+      return;
+    }
+    for (var i = 0; i < state.websiteArtifacts.length; i++) {
+      (function (artifact) {
+        var item = el("button", "website-artifact-item");
+        item.type = "button";
+        item.title = artifact.title || artifact.entry_path;
+        item.setAttribute("aria-label", "Website-Artefakt öffnen: " + item.title);
+        item.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4.5 7.7 7.5 4.4 7.5-4.4M12 12v9"/></svg>';
+        item.appendChild(el("span", "", artifact.title || artifact.entry_path));
+        item.onclick = function () { openWebsiteArtifact(artifact.id, "preview"); };
+        list.appendChild(item);
+      })(state.websiteArtifacts[i]);
+    }
+  }
+  function loadWebsiteArtifacts() {
+    xhr("GET", "/api/code/artifacts", null, function (err, data) {
+      if (err) {
+        $("websiteArtifactList").innerHTML = "";
+        $("websiteArtifactList").appendChild(el("div", "session-empty", "Artefakte konnten nicht geladen werden."));
+        return;
+      }
+      state.websiteArtifacts = (data && data.artifacts) || [];
+      renderWebsiteArtifacts();
+    });
+  }
+  function setWebsiteArtifactTab(tab) {
+    var isPreview = tab !== "code";
+    $("websitePreviewTab").setAttribute("aria-selected", isPreview ? "true" : "false");
+    $("websiteCodeTab").setAttribute("aria-selected", isPreview ? "false" : "true");
+    $("websitePreviewPanel").hidden = !isPreview;
+    $("websiteCodePanel").hidden = isPreview;
+    var artifact = state.activeWebsiteArtifact;
+    if (isPreview && artifact && artifact.preview_url) {
+      var frame = $("websitePreviewFrame");
+      var src = artifact.preview_url + "?v=" + encodeURIComponent(artifact.updated_at || "");
+      if (frame.getAttribute("src") !== src) { frame.src = src; }
+    }
+  }
+  function renderWebsiteSource(source) {
+    var code = $("websiteCodeSource");
+    code.innerHTML = "";
+    var lines = String(source || "").replace(/\r\n?/g, "\n").split("\n");
+    for (var i = 0; i < lines.length; i++) {
+      var row = el("span", "website-code-line");
+      row.appendChild(el("span", "website-code-line-number", String(i + 1)));
+      row.appendChild(el("span", "website-code-line-content", lines[i] || " "));
+      code.appendChild(row);
+    }
+  }
+  function openWebsiteArtifact(artifactId, tab) {
+    var modal = $("websiteArtifactModal");
+    var sequence = ++state.artifactRequestSeq;
+    state.activeWebsiteArtifact = null;
+    modal.hidden = false;
+    $("websiteArtifactTitle").textContent = "Artefakte";
+    $("websiteArtifactStatus").textContent = "Website-Dateien werden geladen …";
+    $("websitePreviewFrame").src = "about:blank";
+    $("websiteCodeFiles").innerHTML = "";
+    $("websiteCodeSource").textContent = "";
+    setWebsiteArtifactTab(tab || "preview");
+    xhr("GET", "/api/code/artifacts/" + encodeURIComponent(artifactId), null, function (err, data) {
+      if (sequence !== state.artifactRequestSeq || modal.hidden) { return; }
+      if (err || !data || !data.artifact) {
+        $("websiteArtifactStatus").textContent = err || "Website-Artefakt konnte nicht geladen werden.";
+        return;
+      }
+      var artifact = data.artifact;
+      state.activeWebsiteArtifact = artifact;
+      $("websiteArtifactTitle").textContent = artifact.title || "Artefakte";
+      var files = artifact.files || [];
+      if (!files.length) {
+        $("websiteArtifactStatus").textContent = "Keine lesbaren Quellcodedateien im Artefakt gefunden.";
+      } else {
+        $("websiteArtifactStatus").textContent = "";
+        for (var i = 0; i < files.length; i++) {
+          (function (file, index) {
+            var button = el("button", "", file.path);
+            button.type = "button";
+            button.setAttribute("role", "tab");
+            button.setAttribute("aria-selected", index === 0 ? "true" : "false");
+            button.onclick = function () {
+              var buttons = $("websiteCodeFiles").querySelectorAll("button");
+              for (var j = 0; j < buttons.length; j++) {
+                buttons[j].setAttribute("aria-selected", buttons[j] === button ? "true" : "false");
+              }
+              renderWebsiteSource(file.content);
+            };
+            $("websiteCodeFiles").appendChild(button);
+            if (index === 0) { renderWebsiteSource(file.content); }
+          })(files[i], i);
+        }
+      }
+      setWebsiteArtifactTab(tab || "preview");
+    });
+  }
+  function closeWebsiteArtifact() {
+    state.artifactRequestSeq += 1;
+    state.activeWebsiteArtifact = null;
+    $("websitePreviewFrame").src = "about:blank";
+    $("websiteArtifactModal").hidden = true;
   }
   function refreshChatList(done) {
     xhr("GET", "/api/code/chats", null, function (err, data) {
@@ -781,6 +951,15 @@
     $("skillModal").onclick = function (event) {
       if (event.target === $("skillModal")) closeSkillPicker();
     };
+    $("websitePreviewTab").onclick = function () { setWebsiteArtifactTab("preview"); };
+    $("websiteCodeTab").onclick = function () { setWebsiteArtifactTab("code"); };
+    $("websiteArtifactClose").onclick = closeWebsiteArtifact;
+    $("websiteArtifactModal").onclick = function (event) {
+      if (event.target === $("websiteArtifactModal")) { closeWebsiteArtifact(); }
+    };
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && !$("websiteArtifactModal").hidden) { closeWebsiteArtifact(); }
+    });
     $("input").addEventListener("input", autosize);
     $("input").addEventListener("keydown", function (ev) {
       if (ev.keyCode === 13 && !ev.shiftKey) { ev.preventDefault(); send(); }
@@ -798,6 +977,7 @@
       }
       state.userId = authData.user.id;
       loadSkills(authData.user.id);
+      loadWebsiteArtifacts();
       loadModelsAndHistory();
     });
     function loadModelsAndHistory() {
