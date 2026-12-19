@@ -315,6 +315,32 @@ _STYLE_DEFS = {
     "streifen": dict(name="Streifen", cover="stripes", section="split", mark="side", deco="top-band", card="leftbar", alt=True),
     "terrasse": dict(name="Terrasse", cover="stairs", section="left", mark="tag", deco="frame", card="topbar", alt=False),
     "klar": dict(name="Klar", cover="centered", section="bar", mark="long", deco="none", card="outline", alt=False),
+    "hexagon": dict(name="Hexagon", cover="hex", section="left", mark="block", deco="hex-row", card="filled", alt=True),
+    "bogen": dict(name="Bogen", cover="arcs", section="center", mark="double", deco="bottom-steps", card="outline", alt=False),
+    "pixel": dict(name="Pixel", cover="cornerblocks", section="top", mark="block", deco="corner-blocks", card="topbar", alt=True),
+    "kreuzraster": dict(name="Kreuzraster", cover="cross", section="bar", mark="dots", deco="edge-dots", card="leftbar", alt=False),
+    "wabe": dict(name="Wabe", cover="hex", section="split", mark="bar", deco="hex-row", card="topbar", alt=False),
+    "quartal": dict(name="Quartal", cover="arcs", section="left", mark="long", deco="bottom-steps", card="filled", alt=True),
+    "kachel": dict(name="Kachel", cover="cornerblocks", section="bar", mark="side", deco="corner-blocks", card="outline", alt=False),
+    "gitter": dict(name="Gitter", cover="cross", section="top", mark="tag", deco="frame", card="filled", alt=True),
+    "signal": dict(name="Signal", cover="skyline", section="center", mark="double", deco="edge-dots", card="leftbar", alt=False),
+    "atlas": dict(name="Atlas", cover="sun", section="split", mark="block", deco="double-rule", card="topbar", alt=True),
+    "monolith": dict(name="Monolith", cover="split", section="left", mark="none", deco="left-stripe", card="outline", alt=False),
+    "kontur": dict(name="Kontur", cover="ring", section="bar", mark="double", deco="frame", card="topbar", alt=True),
+    "fluss": dict(name="Fluss", cover="diagonal", section="center", mark="long", deco="bottom-steps", card="filled", alt=False),
+    "mosaikwand": dict(name="Mosaikwand", cover="blocks", section="split", mark="dots", deco="corner-blocks", card="leftbar", alt=True),
+    "pfeil": dict(name="Pfeil", cover="tri", section="top", mark="block", deco="chevrons", card="outline", alt=False),
+    "galerie": dict(name="Galerie", cover="frame", section="center", mark="none", deco="none", card="filled", alt=False),
+    "notizbuch": dict(name="Notizbuch", cover="lines", section="bar", mark="tag", deco="left-stripe", card="topbar", alt=False),
+    "morgenrot": dict(name="Morgenrot", cover="sun", section="left", mark="bar", deco="corner-circle", card="leftbar", alt=True),
+    "polar": dict(name="Polar", cover="stripes", section="center", mark="long", deco="top-band", card="outline", alt=False),
+    "bluetenblatt": dict(name="Blütenblatt", cover="dots", section="top", mark="double", deco="side-circles", card="filled", alt=True),
+    "kristall": dict(name="Kristall", cover="diamonds", section="split", mark="side", deco="corner-tri", card="topbar", alt=False),
+    "block-nacht": dict(name="Block Nacht", cover="band", section="bar", mark="block", deco="bottom-band", card="filled", alt=True),
+    "bruecke": dict(name="Brücke", cover="stairs", section="center", mark="long", deco="double-rule", card="outline", alt=False),
+    "kompass": dict(name="Kompass", cover="hex", section="top", mark="dots", deco="dotrow", card="leftbar", alt=True),
+    "grundriss": dict(name="Grundriss", cover="lines", section="left", mark="double", deco="frame", card="outline", alt=False),
+    "zenit": dict(name="Zenit", cover="skyline", section="top", mark="block", deco="top-band", card="topbar", alt=True),
 }
 STYLE_NAMES = [d["name"] for d in _STYLE_DEFS.values()]
 DEFAULT_STYLE = "klassisch-orbs"
@@ -1303,6 +1329,12 @@ class Renderer(object):
         elif mark == "dots":
             for i, a in enumerate((None, 60, 30)):
                 self.shape(slide, O, MARGIN + i * 0.27, 1.72, 0.15, 0.15, t["accent"], alpha=a)
+        elif mark == "block":
+            self.shape(slide, R, MARGIN, 1.72, 0.16, 0.16, t["accent"])
+            self.shape(slide, R, MARGIN + 0.26, 1.78, 0.6, 0.04, t["primary"])
+        elif mark == "double":
+            self.shape(slide, R, MARGIN, 1.72, 0.9, 0.04, t["accent"])
+            self.shape(slide, R, MARGIN, 1.83, 0.5, 0.04, t["accent"])
         elif mark == "tag":
             self.shape(slide, MSO_SHAPE.ROUNDED_RECTANGLE, MARGIN, 0.2, 1.0, 0.11, t["accent"], radius=0.05)
 
@@ -1344,6 +1376,19 @@ class Renderer(object):
                 d(slide, MSO_SHAPE.CHEVRON, SLIDE_W - MARGIN - 1.0 + i * 0.32, 0.14, 0.26, 0.26, a, alpha=al)
         elif kind == "corner-tri":
             d(slide, MSO_SHAPE.RIGHT_TRIANGLE, SLIDE_W - 0.9, 0, 0.9, 0.9, a, rotation=180)
+        elif kind == "hex-row":
+            for i, al in enumerate((80, 60, 40, 25, 12)):
+                d(slide, MSO_SHAPE.HEXAGON, SLIDE_W - MARGIN - 1.7 + i * 0.36, 0.12, 0.3, 0.26, a, alpha=al)
+        elif kind == "bottom-steps":
+            for i, hh in enumerate((0.08, 0.14, 0.1, 0.2, 0.12, 0.17, 0.09, 0.22)):
+                d(slide, R, SLIDE_W - 0.55 * (8 - i), SLIDE_H - hh, 0.45, hh, a, alpha=45)
+        elif kind == "corner-blocks":
+            d(slide, R, SLIDE_W - 0.3, 0, 0.3, 0.3, p)
+            d(slide, R, SLIDE_W - 0.6, 0, 0.3, 0.3, a)
+            d(slide, R, SLIDE_W - 0.3, 0.3, 0.3, 0.3, a, alpha=50)
+        elif kind == "edge-dots":
+            for i in range(11):
+                d(slide, O, SLIDE_W - 0.25, 1.0 + i * 0.5, 0.1, 0.1, a, alpha=40)
 
     def cover_deco(self, slide, kind):
         t = self.t
@@ -1410,6 +1455,22 @@ class Renderer(object):
                 for c in range(4):
                     d(slide, MSO_SHAPE.DIAMOND, 9.0 + c * 1.05, 1.4 + r * 1.05, 0.9, 0.9,
                       ca if (r + c) % 3 == 0 else cf, alpha=26 if (r + c) % 3 == 0 else 10)
+        elif kind == "hex":
+            for x, y, sz, al, col in ((9.0, 0.9, 2.2, 16, ca), (10.9, 2.0, 2.2, 10, cf),
+                                       (9.0, 3.2, 2.2, 8, cf), (10.9, 4.3, 2.2, 22, ca)):
+                d(slide, MSO_SHAPE.HEXAGON, x, y, sz, sz * 0.87, col, alpha=al)
+        elif kind == "arcs":
+            for rad, al in ((5.2, 7), (3.9, 11), (2.6, 16)):
+                d(slide, O, W - rad, H - rad, 2 * rad, 2 * rad, ca, alpha=al)
+        elif kind == "cornerblocks":
+            for r in range(4):
+                for c in range(4 - r):
+                    d(slide, R, W - 0.95 * (c + 1), r * 0.95, 0.88, 0.88, ca if (r + c) % 2 == 0 else cf,
+                      alpha=26 if (r + c) % 2 == 0 else 10)
+        elif kind == "cross":
+            for r in range(4):
+                for c in range(4):
+                    d(slide, MSO_SHAPE.CROSS, 9.4 + c * 0.9, 1.3 + r * 0.9, 0.5, 0.5, ca, alpha=14 + (r + c) * 4)
         elif kind == "stripes":
             for i in range(14):
                 d(slide, R, 8.6 + i * 0.34, 0, 0.16, H, ca, alpha=8 + i)
@@ -1539,7 +1600,8 @@ class Renderer(object):
         cover_kind = self.style.get("cover", "orbs")
         widths = {"band": 8.6, "frame": 10.4, "skyline": 7.8, "blocks": 8.2, "diagonal": 8.0,
                   "ring": 7.4, "dots": 8.0, "stairs": 7.6, "centered": 10.4, "tri": 8.4,
-                  "split": 7.4, "lines": 7.6, "sun": 7.4, "diamonds": 8.0, "stripes": 7.8}
+                  "split": 7.4, "lines": 7.6, "sun": 7.4, "diamonds": 8.0, "stripes": 7.8,
+                  "hex": 8.0, "arcs": 8.4, "cornerblocks": 8.4, "cross": 8.2}
         centered = (not has_image) and cover_kind == "centered"
         text_w = 6.7 if has_image else widths.get(cover_kind, 10.4)
         text_x = (SLIDE_W - text_w) / 2 if centered else 0.9
