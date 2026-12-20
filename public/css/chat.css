@@ -47,12 +47,21 @@ svg{display:inline-block;vertical-align:middle}
 .artifact-nav:hover{border-color:var(--accent);color:var(--text)}
 .artifact-nav[aria-current="page"]{color:var(--accent);background:var(--bg2)}
 #chatList{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:4px 0 10px}
-.ci{display:flex;align-items:center;padding:9px 10px;margin:1px 8px;border-radius:9px;cursor:pointer}
-.ci:hover{background:var(--bg2)}
-.ci.active{background:var(--bg2)}
+.ci{position:relative;display:flex;align-items:center;gap:9px;padding:9px 10px;margin:2px 8px;border:1px solid transparent;border-radius:9px;cursor:pointer;transition:background-color .16s ease,border-color .16s ease,color .16s ease,transform .16s ease}
+.ci:hover{background:var(--bg2);border-color:var(--border)}
+.ci:active{transform:scale(.992)}
+.ci.active{background:var(--bg2);border-color:var(--border);box-shadow:inset 2px 0 var(--accent)}
+.ci-icon{display:flex;align-items:center;justify-content:center;width:18px;height:18px;flex:0 0 18px;color:var(--muted)}
+.ci-icon svg{width:18px;height:18px}
+.ci.active .ci-icon{color:var(--accent)}
 .ci-title{flex:1;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ci-del{background:none;border:0;color:var(--muted);cursor:pointer;padding:5px;border-radius:6px;line-height:0;opacity:.55}
 .ci-del:hover{color:var(--danger);opacity:1}
+#sidebar,#chatList{scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+#sidebar::-webkit-scrollbar,#chatList::-webkit-scrollbar{width:8px;height:8px}
+#sidebar::-webkit-scrollbar-track,#chatList::-webkit-scrollbar-track{background:transparent}
+#sidebar::-webkit-scrollbar-thumb,#chatList::-webkit-scrollbar-thumb{background:var(--border);border:2px solid transparent;border-radius:999px;background-clip:padding-box}
+#sidebar::-webkit-scrollbar-thumb:hover,#chatList::-webkit-scrollbar-thumb:hover{background:var(--muted);border:2px solid transparent;background-clip:padding-box}
 .ci-del svg{width:14px;height:14px}
 .ci-empty{color:var(--muted);font-size:13px;padding:12px 18px}
 .sb-bottom{display:flex;align-items:center;border-top:1px solid var(--border);padding:12px 14px}

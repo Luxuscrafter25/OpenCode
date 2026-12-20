@@ -721,6 +721,8 @@
   function renderChatList() {
     var list = $("chatList");
     list.innerHTML = "";
+    list.setAttribute("role", "listbox");
+    list.setAttribute("aria-label", "Letzte Chats");
     var query = $("chatSearch").value.toLowerCase().replace(/^\s+|\s+$/g, "");
     var matchingChats = [];
     for (var c = 0; c < chats.length; c++) {
@@ -736,9 +738,9 @@
     for (var i = 0; i < matchingChats.length; i++) {
       (function (chat) {
         var item = el("div", "ci" + (chat.id === currentChat ? " active" : ""));
-        item.setAttribute("role", "button");
+        item.setAttribute("role", "option");
         item.setAttribute("tabindex", "0");
-        item.setAttribute("aria-current", chat.id === currentChat ? "page" : "false");
+        item.setAttribute("aria-selected", chat.id === currentChat ? "true" : "false");
         item.setAttribute("aria-label", "Chat öffnen: " + (chat.title || "Unbenannt"));
         var icon = el("span", "ci-icon");
         icon.innerHTML = ICONS.chat;
