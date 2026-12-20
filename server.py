@@ -2612,28 +2612,28 @@ def _prepare_chat_research(ctx, key, write):
         write({"type": "images", "images": ctx["web_images"]})
     if web_sources:
         write({"type": "status", "text": "Websuche: %d Quelle(n) gefunden." % len(web_sources)})
+        read_count = sum(bool(source.get("page_text")) for source in web_sources)
+        write({
+            "type": "rich_block",
+            "block_id": "research_status",
+            "block_type": "research",
+            "data": {
+                "found": len(web_sources),
+                "read": read_count,
+                "cited": 0,
+            },
+        })
+        write({
+            "type": "rich_block",
+            "block_id": "research_sources",
+            "block_type": "sources",
+            "data": {"sources": web_sources},
+        })
     elif errors:
         write({"type": "status", "text": "Websuche: " + errors[0]})
     else:
         write({"type": "status", "text": "Websuche: Für diese Anfrage sind keine aktuellen Quellen nötig."})
     return web_sources
-
-
-def _chat_search_sources_markdown(sources):
-    lines = []
-    for source in sources:
-        url = str(source.get("url") or "")
-        parsed = urlparse(url)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            continue
-        title = re.sub(r"[\[\]\r\n]+", " ", str(source.get("title") or parsed.hostname)).strip()
-        if not title:
-            title = parsed.hostname
-        safe_url = quote(url, safe=":/?#[]@!$&'*,;=%+-._~")
-        lines.append("%d. [%s](%s)" % (len(lines) + 1, title, safe_url))
-    if not lines:
-        return ""
-    return "\n\n---\n\n### Internet-Quellen\n\n" + "\n".join(lines)
 
 
 def _safe_wikimedia_image_url(value):
@@ -5743,14 +5743,6 @@ def run_stream(ctx, write):
         exact = False
     tps = (tokens / seconds) if seconds > 0 else 0.0
     content = "".join(content_parts)
-    source_markdown = _chat_search_sources_markdown(ctx.get("web_sources", []))
-    if source_markdown:
-        content_parts.append(source_markdown)
-        content += source_markdown
-        try:
-            write({"type": "delta", "r": "", "c": source_markdown})
-        except Exception:
-            pass
     reasoning = "".join(reason_parts)
     stats = {"tokens": tokens, "seconds": round(seconds, 3), "tps": round(tps, 2), "exact": exact}
     message_id = None

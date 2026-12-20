@@ -167,6 +167,28 @@ svg{display:inline-block;vertical-align:middle}
 .reasoning-body{white-space:pre-wrap;word-wrap:break-word;font-size:13px;color:var(--muted);margin:4px 0 6px;max-height:280px;overflow-y:auto;-webkit-overflow-scrolling:touch;line-height:1.55}
 .md{line-height:1.7;word-wrap:break-word;overflow-wrap:break-word;min-width:0}
 .md.streaming{white-space:pre-wrap;overflow-wrap:anywhere}
+.rich-block{min-width:0}
+.rich-block[data-rich-complete="false"]{opacity:.96}
+.rich-chart{margin:16px 0}
+.rich-chart-title{margin-bottom:8px;color:var(--text);font-size:14px;font-weight:600}
+.rich-chart svg{display:block;width:100%;max-width:720px;height:auto;overflow:visible}
+.rich-chart-bar{fill:var(--accent);opacity:.78}
+.rich-chart-line{fill:none;stroke:var(--accent);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.rich-fallback{margin:10px 0;color:var(--muted)}
+.rich-sources{margin:12px 0}
+.rich-sources summary{cursor:pointer;color:var(--text);font-size:13px}
+.rich-source-list{display:grid;gap:8px;margin-top:10px}
+.rich-source-count{color:var(--muted);font-size:12px}
+.rich-number-pop{animation:richNumberPop 180ms ease-out both}
+@keyframes richNumberPop{from{opacity:.35;transform:scale(.92)}to{opacity:1;transform:scale(1)}}
+.rich-source{display:grid;gap:2px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;color:var(--text);text-decoration:none}
+.rich-source:hover{border-color:var(--muted)}
+.rich-source small{color:var(--muted)}
+.rich-research{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.rich-research>div{display:grid;gap:2px;padding:10px 12px;border:1px solid var(--border);border-radius:8px}
+.rich-research span{color:var(--muted);font-size:12px}
+.rich-research strong{font-size:18px}
+@media (prefers-reduced-motion:reduce){.rich-number-pop{animation:none}}
 .stream-run{white-space:inherit}
 .stream-char{animation:streamCharIn 100ms ease-out backwards}
 .stream-caret{display:inline-block;width:2px;height:1.12em;margin-left:.12em;background:var(--accent);vertical-align:-.16em;animation:streamCaretBlink 900ms steps(1,end) infinite}

@@ -422,3 +422,351 @@ var PiMD = (function () {
     fmtRate: fmtRate
   };
 })();
+
+/* Incremental rich-response block renderer. Existing PiMD remains the safe
+ * fallback renderer; this layer only updates blocks whose source changed. */
+var PiRich = (function () {
+  function blockType(lines, index) {
+    var line = lines[index] || "";
+    var fence = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (fence) {
+      return { type: "code", fence: fence[1].charAt(0), length: fence[1].length,
+        lang: (fence[2] || "").trim().split(/\s+/)[0].replace(/[^\w+#.\-]/g, "") };
+    }
+    if (/^\s*\$\$/.test(line) || /^\s*\\\[/.test(line)) {
+      return { type: "math" };
+    }
+    if (/^(#{1,6})\s+/.test(line)) {
+      return { type: "heading" };
+    }
+    if (index + 1 < lines.length && /\|/.test(line) &&
+        /\|/.test(lines[index + 1])) {
+      return { type: "table" };
+    }
+    return { type: "text" };
+  }
+
+  function parse(source) {
+    var lines = String(source || "").replace(/\r\n?/g, "\n").split("\n");
+    var blocks = [], index = 0, line, info, end, text;
+    while (index < lines.length) {
+      line = lines[index];
+      if (!line.trim()) {
+        index += 1;
+        continue;
+      }
+      info = blockType(lines, index);
+      if (info.type === "code") {
+        end = index + 1;
+        while (end < lines.length) {
+          var closing = lines[end].match(/^ {0,3}(`{3,}|~{3,})\s*$/);
+          if (closing && closing[1].charAt(0) === info.fence &&
+              closing[1].length >= info.length) {
+            end += 1;
+            break;
+          }
+          end += 1;
+        }
+        blocks.push({
+          id: "rich-" + blocks.length,
+          type: "code",
+          source: lines.slice(index, end).join("\n"),
+          complete: end <= lines.length && end > index + 1 &&
+            /^ {0,3}(`{3,}|~{3,})\s*$/.test(lines[end - 1] || ""),
+          lang: info.lang,
+        });
+        index = end;
+        continue;
+      }
+      if (info.type === "math") {
+        end = index + 1;
+        var close = /^\s*\$\$/.test(line) ? "$$" : "\\]";
+        while (end < lines.length && lines[end].indexOf(close) < 0) {
+          end += 1;
+        }
+        if (end < lines.length) { end += 1; }
+        blocks.push({
+          id: "rich-" + blocks.length,
+          type: "math",
+          source: lines.slice(index, end).join("\n"),
+          complete: end <= lines.length && lines[end - 1].indexOf(close) >= 0,
+        });
+        index = end;
+        continue;
+      }
+      if (info.type === "table") {
+        end = index + 2;
+        while (end < lines.length && /\|/.test(lines[end])) { end += 1; }
+        blocks.push({
+          id: "rich-" + blocks.length,
+          type: "table",
+          source: lines.slice(index, end).join("\n"),
+          complete: /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/
+            .test(lines[index + 1] || ""),
+        });
+        index = end;
+        continue;
+      }
+      end = index + 1;
+      while (end < lines.length && lines[end].trim()) {
+        if (blockType(lines, end).type !== "text") { break; }
+        end += 1;
+      }
+      text = lines.slice(index, end).join("\n");
+      blocks.push({
+        id: "rich-" + blocks.length,
+        type: info.type,
+        source: text,
+        complete: true,
+      });
+      index = end;
+    }
+    return blocks;
+  }
+
+  function renderBlock(block) {
+    if (block.type === "code") {
+      var code = block.source.replace(/^ {0,3}(`{3,}|~{3,})(.*)\n?/, "");
+      code = code.replace(/\n? {0,3}(`{3,}|~{3,})\s*$/, "");
+      return PiMD.renderCode(block.lang, code);
+    }
+    if (block.type === "table") {
+      var tableLines = block.source.split("\n");
+      var header = tableLines[0].replace(/^\s*\|/, "").replace(/\|\s*$/, "")
+        .split("|").map(function (cell) { return cell.trim(); });
+      var html = '<div class="table-wrap"><table><thead><tr>';
+      for (var h = 0; h < header.length; h++) {
+        html += "<th>" + PiMD.esc(header[h]) + "</th>";
+      }
+      html += "</tr></thead><tbody>";
+      for (var r = 1; r < tableLines.length; r++) {
+        var rowLine = tableLines[r];
+        if (/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(rowLine)) {
+          continue;
+        }
+        var cells = rowLine.replace(/^\s*\|/, "").replace(/\|\s*$/, "")
+          .split("|").map(function (cell) { return cell.trim(); });
+        html += "<tr>";
+        for (var c = 0; c < header.length; c++) {
+          html += "<td>" + PiMD.esc(cells[c] || "") + "</td>";
+        }
+        html += "</tr>";
+      }
+      return html + "</tbody></table></div>";
+    }
+    return PiMD.render(block.source);
+  }
+
+  function structuredHtml(type, data) {
+    type = String(type || "structured").toLowerCase();
+    if (type === "text" && typeof data.content === "string") {
+      return PiMD.render(data.content);
+    }
+    if (type === "table" && Array.isArray(data.headers) &&
+        Array.isArray(data.rows)) {
+      var table = '<div class="table-wrap"><table><thead><tr>';
+      for (var h = 0; h < data.headers.length; h++) {
+        table += "<th>" + PiMD.esc(data.headers[h]) + "</th>";
+      }
+      table += "</tr></thead><tbody>";
+      for (var r = 0; r < data.rows.length; r++) {
+        table += "<tr>";
+        var row = Array.isArray(data.rows[r]) ? data.rows[r] : [];
+        for (var c = 0; c < data.headers.length; c++) {
+          table += "<td>" + PiMD.esc(row[c] == null ? "" : row[c]) + "</td>";
+        }
+        table += "</tr>";
+      }
+      return table + "</tbody></table></div>";
+    }
+    if (type === "chart" && Array.isArray(data.labels) &&
+        Array.isArray(data.values)) {
+      var values = data.values.filter(function (value) {
+        return typeof value === "number" && isFinite(value);
+      });
+      if (!values.length || values.length !== data.labels.length) {
+        return '<div class="rich-fallback">' +
+          PiMD.esc(data.title || "Diagrammdaten sind unvollständig.") + "</div>";
+      }
+      var max = Math.max.apply(Math, values.concat([1]));
+      var min = Math.min.apply(Math, values.concat([0]));
+      var range = Math.max(1, max - min);
+      var chartType = String(data.chart_type || data.type || "bar").toLowerCase();
+      var width = 560, height = 250, padding = 32;
+      var svg = '<div class="rich-chart"><div class="rich-chart-title">' +
+        PiMD.esc(data.title || "Diagramm") + "</div>" +
+        '<svg viewBox="0 0 ' + width + " " + height +
+        '" role="img" aria-label="' + PiMD.esc(data.title || "Diagramm") + '">';
+      if (chartType === "line" || chartType === "area") {
+        var points = [];
+        for (var i = 0; i < values.length; i++) {
+          var x = padding + i * (width - padding * 2) /
+            Math.max(1, values.length - 1);
+          var y = height - padding - (values[i] - min) * (height - padding * 2) /
+            range;
+          points.push(x + "," + y);
+        }
+        svg += '<polyline class="rich-chart-line" points="' +
+          points.join(" ") + '"/>';
+      } else {
+        var slot = (width - padding * 2) / values.length;
+        for (var b = 0; b < values.length; b++) {
+          var barHeight = (values[b] - min) * (height - padding * 2) / range;
+          var barX = padding + b * slot + slot * .18;
+          var barY = height - padding - barHeight;
+          svg += '<rect class="rich-chart-bar" x="' + barX + '" y="' + barY +
+            '" width="' + Math.max(2, slot * .64) + '" height="' + barHeight + '"/>';
+        }
+      }
+      svg += "</svg></div>";
+      return svg;
+    }
+    if (type === "sources" && Array.isArray(data.sources)) {
+      var validSources = data.sources.filter(function (source) {
+        return source && source.url;
+      });
+      var sources = '<details class="rich-sources">' +
+        '<summary><span class="rich-source-count" data-rich-count="' +
+        validSources.length + '">' + validSources.length +
+        " Quelle" + (validSources.length === 1 ? "" : "n") +
+        " durchsuchen</span></summary><div class=\"rich-source-list\">";
+      for (var s = 0; s < data.sources.length; s++) {
+        var source = data.sources[s] || {};
+        if (!source.url) { continue; }
+        sources += '<a class="rich-source" href="' + PiMD.esc(source.url) +
+          '" target="_blank" rel="noopener noreferrer">' +
+          '<span>' + PiMD.esc(source.title || source.domain || source.url) +
+          "</span><small>" + PiMD.esc(source.domain || source.url) +
+          "</small></a>";
+      }
+      return sources + "</div></details>";
+    }
+    if (type === "research") {
+      var found = Number(data.found) || 0;
+      var read = Number(data.read) || 0;
+      var cited = Number(data.cited) || 0;
+      return '<div class="rich-research">' +
+        '<div><span>Gefunden</span><strong>' + found + "</strong></div>" +
+        '<div><span>Gelesen</span><strong>' + read + "</strong></div>" +
+        '<div><span>Zitiert</span><strong>' + cited + "</strong></div>" +
+        "</div>";
+    }
+    return '<div class="rich-fallback">' +
+      PiMD.esc(data.summary || data.title || "Strukturierter Inhalt") + "</div>";
+  }
+
+  function createStreamRenderer(container, caret) {
+    var blocks = [], nodes = Object.create(null), structured = Object.create(null);
+
+    function upsertNode(block) {
+      var node = nodes[block.id];
+      if (!node) {
+        node = document.createElement("div");
+        node.className = "rich-block rich-" + block.type;
+        node.dataset.richBlockId = block.id;
+        nodes[block.id] = node;
+        if (caret && caret.parentNode === container) {
+          container.insertBefore(node, caret);
+        } else {
+          container.appendChild(node);
+        }
+      }
+      node.className = "rich-block rich-" + block.type;
+      if (node.dataset.richSource !== block.source) {
+        var codeNode = block.type === "code"
+          ? node.querySelector("pre code")
+          : null;
+        if (codeNode) {
+          var code = block.source.replace(/^ {0,3}(`{3,}|~{3,})(.*)\n?/, "");
+          code = code.replace(/\n? {0,3}(`{3,}|~{3,})\s*$/, "");
+          codeNode.innerHTML = PiMD.highlightCode(block.lang, code);
+        } else {
+          node.innerHTML = renderBlock(block);
+        }
+        node.dataset.richSource = block.source;
+        node.dataset.richComplete = block.complete ? "true" : "false";
+      }
+      return node;
+    }
+
+    function update(source) {
+      var parsed = parse(source);
+      var current = Object.create(null);
+      for (var i = 0; i < parsed.length; i++) {
+        current[parsed[i].id] = true;
+        upsertNode(parsed[i]);
+      }
+      Object.keys(nodes).forEach(function (id) {
+        if (!current[id] && !structured[id] && nodes[id].parentNode) {
+          nodes[id].parentNode.removeChild(nodes[id]);
+          delete nodes[id];
+        }
+      });
+      blocks = parsed;
+    }
+
+    function upsertStructured(blockId, type, data) {
+      if (!blockId || !type || !data) { return; }
+      var safeId = "rich-" + String(blockId).replace(/[^A-Za-z0-9_-]/g, "-");
+      var node = nodes[safeId];
+      if (!node) {
+        node = document.createElement("div");
+        node.className = "rich-block rich-structured";
+        node.dataset.richBlockId = safeId;
+        nodes[safeId] = node;
+        if (caret && caret.parentNode === container) {
+          container.insertBefore(node, caret);
+        } else {
+          container.appendChild(node);
+        }
+      }
+      structured[safeId] = { type: type, data: data };
+      node.dataset.richType = type;
+      node.innerHTML = structuredHtml(type, data);
+      if (type === "sources") {
+        var count = Array.isArray(data.sources) ? data.sources.length : 0;
+        var countNode = node.querySelector(".rich-source-count");
+        if (countNode && node.dataset.richCount !== String(count)) {
+          countNode.classList.add("rich-number-pop");
+          node.dataset.richCount = String(count);
+        }
+      }
+      if (type === "research") {
+        ["found", "read", "cited"].forEach(function (key) {
+          var value = Number(data[key]) || 0;
+          var countNode = node.querySelector(
+            ".rich-research div:nth-child(" +
+            (key === "found" ? "1" : key === "read" ? "2" : "3") +
+            ") strong");
+          if (countNode && node.dataset["richResearch" + key] !== String(value)) {
+            countNode.classList.add("rich-number-pop");
+            node.dataset["richResearch" + key] = String(value);
+          }
+        });
+      }
+    }
+
+    function finalize() {
+      if (caret && caret.parentNode === container) {
+        container.removeChild(caret);
+      }
+      Object.keys(nodes).forEach(function (id) {
+        var node = nodes[id];
+        node.dataset.richComplete = "true";
+      });
+      return blocks;
+    }
+
+    return {
+      update: update,
+      upsertStructured: upsertStructured,
+      finalize: finalize,
+      blocks: function () { return blocks.slice(); },
+    };
+  }
+
+  return {
+    parse: parse,
+    createStreamRenderer: createStreamRenderer,
+  };
+})();

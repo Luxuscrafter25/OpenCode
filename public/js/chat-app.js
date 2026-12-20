@@ -1037,6 +1037,7 @@
     md.className = "md streaming";
     var caret = el("span", "stream-caret");
     md.appendChild(caret);
+    var richRenderer = PiRich.createStreamRenderer(md, caret);
     wrap.appendChild(md);
     var err = el("div", "msg-error");
     err.style.display = "none";
@@ -1052,7 +1053,7 @@
              contentStarted: false, streamId: null, toolMode: mode || null,
              agentPlan: null, agentTools: [], agentEvents: [],
              agentEventIds: Object.create(null), agentRunId: null,
-             chatId: null, recoveryAttempts: 0 };
+             chatId: null, recoveryAttempts: 0, richRenderer: richRenderer };
   }
   function agentStateLabel(state) {
     var labels = {
@@ -1769,23 +1770,8 @@
     ctx.paintFrame = window.requestAnimationFrame(function () {
       ctx.paintFrame = null;
       if (ctx.finished || !ctx.pendingContent) { return; }
-      var text = ctx.pendingContent;
       ctx.pendingContent = "";
-      var chars = text.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g) || [];
-      var run = el("span", "stream-run");
-      for (var i = 0; i < chars.length; i++) {
-        var char = el("span", "stream-char", chars[i]);
-        char.style.animationDelay = Math.min(i * 2, 24) + "ms";
-        run.appendChild(char);
-      }
-      ctx.md.insertBefore(run, ctx.md.lastChild);
-      if (run.lastChild) {
-        run.lastChild.addEventListener("animationend", function () {
-          if (run.parentNode) {
-            run.parentNode.replaceChild(document.createTextNode(run.textContent), run);
-          }
-        });
-      }
+      ctx.richRenderer.update(ctx.content);
     });
   }
   function finishStream(stats, stopped, errMsg, messageId) {
@@ -1810,7 +1796,8 @@
     setThinkingShimmer(ctx.reason.label, false);
     stopThinkingShimmer(ctx.wrap);
     ctx.md.className = "md";
-    ctx.md.innerHTML = PiMD.render(ctx.content);
+    ctx.richRenderer.update(ctx.content);
+    ctx.richRenderer.finalize();
     bindCodeCopies(ctx.md);
     if (ctx.reasoning) {
       ctx.reason.label.textContent = "Denkprozess";
@@ -2064,7 +2051,18 @@
       setThinkingShimmer(ctx.status, !!d.text);
       return;
     }
-    if (d.type === "sources") { ctx.sources = Array.isArray(d.sources) ? d.sources : []; return; }
+    if (d.type === "sources") {
+      ctx.sources = Array.isArray(d.sources) ? d.sources : [];
+      ctx.richRenderer.upsertStructured(
+        "sources", "sources", { sources: ctx.sources });
+      return;
+    }
+    if (d.type === "rich_block" || d.type === "block_update" ||
+        d.type === "structured") {
+      ctx.richRenderer.upsertStructured(
+        d.block_id || d.id, d.block_type || d.type_name || "structured", d.data || d);
+      return;
+    }
     if (d.type === "delta") {
       var near = isNearBottom();
       if (d.r) {

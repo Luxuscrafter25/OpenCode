@@ -3,94 +3,143 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Lokales CSV-Analytics-Dashboard">
   <title>OpenChat Data Analysis</title>
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="./style.css">
 </head>
 <body>
   <header class="topbar">
     <div>
-      <p class="eyebrow">OpenChat Workspace</p>
+      <p class="eyebrow">Lokales Analytics</p>
       <h1>Data Analysis</h1>
     </div>
-    <p id="status" class="status" aria-live="polite">Wähle eine CSV- oder JSON-Datei.</p>
+    <p id="status" class="status" role="status" aria-live="polite">
+      CSV-Datei auswählen oder hierher ziehen.
+    </p>
   </header>
 
   <main>
-    <section class="upload-panel">
-      <form id="upload-form">
-        <label for="file-input">CSV- oder JSON-Daten hochladen</label>
-        <input id="file-input" type="file" accept=".csv,.json,text/csv,application/json">
-        <button type="submit">Daten analysieren</button>
-      </form>
-      <p id="dataset-name" class="dataset-name">Noch keine Datei geladen.</p>
+    <section id="drop-zone" class="upload-panel" aria-label="CSV-Datei hochladen">
+      <div>
+        <p class="eyebrow">Datenimport</p>
+        <h2>CSV-Datei analysieren</h2>
+        <p>Die Datei wird vollständig lokal im Browser verarbeitet.</p>
+      </div>
+      <label class="file-button" for="file-input">CSV auswählen</label>
+      <input id="file-input" type="file" accept=".csv,text/csv" hidden>
     </section>
 
     <section id="workspace" hidden>
       <div class="metric-grid">
-        <article><span>Datensätze</span><strong id="stat-rows">0</strong></article>
-        <article><span>Spalten</span><strong id="stat-columns">0</strong></article>
-        <article><span>Gefiltert</span><strong id="filtered-count">0</strong></article>
+        <article><span>Datensätze</span><strong id="metric-rows">0</strong></article>
+        <article><span>Spalten</span><strong id="metric-columns">0</strong></article>
+        <article><span>Fehlende Werte</span><strong id="metric-missing">0</strong></article>
+        <article><span>Numerische Spalten</span><strong id="metric-numeric">0</strong></article>
       </div>
 
       <section class="panel">
         <div class="section-heading">
-          <div><p class="eyebrow">Analyse</p><h2>Statistische Übersicht</h2></div>
+          <div>
+            <p class="eyebrow">Übersicht</p>
+            <h2>Spaltenstatistik</h2>
+          </div>
+          <span id="dataset-name" class="dataset-name"></span>
         </div>
         <div id="column-stats" class="column-stats"></div>
       </section>
 
       <section class="panel">
         <div class="section-heading">
-          <div><p class="eyebrow">Filter</p><h2>Daten einschränken</h2></div>
+          <div>
+            <p class="eyebrow">Filter</p>
+            <h2>Daten einschränken</h2>
+          </div>
+          <button id="reset-filters" type="button">Filter zurücksetzen</button>
+        </div>
+        <div class="filter-grid">
+          <label>Suche
+            <input id="search-filter" type="search" placeholder="Wert suchen">
+          </label>
+          <label>Spalte
+            <select id="column-filter"></select>
+          </label>
+          <label>Wert
+            <input id="value-filter" type="text" placeholder="Enthält…">
+          </label>
+          <label>Minimum
+            <input id="min-filter" type="number" placeholder="Numerisch">
+          </label>
+          <label>Maximum
+            <input id="max-filter" type="number" placeholder="Numerisch">
+          </label>
           <button id="apply-filters" type="button">Filter anwenden</button>
         </div>
-        <div class="filter-grid">
-          <label>Suche<input id="search-input" type="search" placeholder="Wert suchen"></label>
-          <label>Spalte<select id="column-select"></select></label>
-          <label>Wertfilter<input id="value-filter" type="text" placeholder="Enthält…"></label>
-        </div>
       </section>
 
       <section class="panel">
         <div class="section-heading">
-          <div><p class="eyebrow">Visualisierung</p><h2>Dynamische Diagramme</h2></div>
-        </div>
-        <div class="filter-grid">
-          <label>Spalte<select id="chart-column"></select></label>
-          <label>Gruppierung<select id="group-column"></select></label>
-          <label>Aggregation<select id="aggregation-select">
-            <option value="count">Anzahl</option>
-            <option value="sum">Summe</option>
-            <option value="avg">Mittelwert</option>
-            <option value="min">Minimum</option>
-            <option value="max">Maximum</option>
-          </select></label>
-          <label>Diagramm<select id="chart-type">
-            <option value="bar">Balken</option>
-            <option value="line">Linie</option>
-            <option value="pie">Kreis</option>
-          </select></label>
-        </div>
-        <div class="chart-wrap"><canvas id="main-chart"></canvas></div>
-      </section>
-
-      <section class="panel">
-        <div class="section-heading">
-          <div><p class="eyebrow">Daten</p><h2>Gefilterte Tabelle</h2></div>
-          <div class="actions">
-            <button id="export-csv" type="button">CSV exportieren</button>
-            <button id="export-pdf" type="button">PDF exportieren</button>
+          <div>
+            <p class="eyebrow">Visualisierung</p>
+            <h2>Diagramm</h2>
           </div>
         </div>
-        <div class="table-wrap"><table id="data-table"></table></div>
+        <div class="filter-grid chart-controls">
+          <label>X-Achse
+            <select id="x-axis"></select>
+          </label>
+          <label>Y-Achse
+            <select id="y-axis"></select>
+          </label>
+          <label>Aggregation
+            <select id="aggregation">
+              <option value="count">Anzahl</option>
+              <option value="sum">Summe</option>
+              <option value="avg">Mittelwert</option>
+              <option value="min">Minimum</option>
+              <option value="max">Maximum</option>
+            </select>
+          </label>
+          <label>Typ
+            <select id="chart-type">
+              <option value="bar">Balken</option>
+              <option value="line">Linie</option>
+              <option value="pie">Kreis</option>
+            </select>
+          </label>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="chart" aria-label="Datenvisualisierung"></canvas>
+        </div>
+        <div class="actions">
+          <button id="save-chart" type="button">Diagramm als PNG speichern</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Daten</p>
+            <h2>Gefilterte Tabelle</h2>
+          </div>
+          <div class="actions">
+            <button id="export-csv" type="button">Gefilterte CSV exportieren</button>
+            <button id="export-analysis" type="button">Analyse exportieren</button>
+          </div>
+        </div>
+        <p id="table-count" class="table-count"></p>
+        <div class="table-wrap">
+          <table id="data-table"></table>
+        </div>
+        <div class="pagination">
+          <button id="prev-page" type="button">Zurück</button>
+          <span id="page-label"></span>
+          <button id="next-page" type="button">Weiter</button>
+        </div>
       </section>
     </section>
   </main>
 
-  <script src="/vendor/chart.js"></script>
-  <script src="/visualization.js"></script>
-  <script src="/filters.js"></script>
-  <script src="/export.js"></script>
-  <script src="/app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>
