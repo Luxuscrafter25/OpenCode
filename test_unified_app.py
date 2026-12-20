@@ -31,6 +31,116 @@ class UnifiedAppRoutingTests(unittest.TestCase):
         cls.httpd.server_close()
         cls.thread.join(timeout=2)
 
+    def setUp(self):
+        sandbox_creation = mock.patch.object(server, "code_sandbox_create", return_value={})
+        sandbox_creation.start()
+        self.addCleanup(sandbox_creation.stop)
+
+    def test_chat_document_export_detection_requires_creation_intent(self):
+        requests = {
+            "Erstelle mir eine PowerPoint über Solarenergie.": "pptx",
+            "Kannst du eine Excel-Datei für meine Ausgaben machen?": "xlsx",
+            "Ich brauche ein Word-Dokument über erneuerbare Energie.": "docx",
+            "Bitte erstelle einen PDF-Bericht zu den Ergebnissen.": "pdf",
+        }
+        for question, expected in requests.items():
+            with self.subTest(question=question):
+                self.assertEqual(server.chat_document_export_format(question), expected)
+        for question in (
+            "Was ist eine PDF-Datei?",
+            "Erstelle eine Tabelle mit den Ergebnissen.",
+            "Welche Funktionen hat Excel?",
+        ):
+            with self.subTest(question=question):
+                self.assertIsNone(server.chat_document_export_format(question))
+
+    def test_chat_export_route_supports_pdf(self):
+        origin = "http://127.0.0.1:%d" % self.port
+        with (
+            mock.patch.object(
+                server, "user_for_token", return_value={"id": 7, "username": "test"}),
+            mock.patch.object(
+                server, "create_pdf_export",
+                return_value=(b"%PDF-test", "application/pdf", "pi-lern.pdf"),
+            ) as pdf_export,
+        ):
+            status, content_type, body = self.request(
+                "POST",
+                "/api/chat/export",
+                body={"format": "pdf", "title": "Bericht", "content": "## Ergebnis"},
+                headers={
+                    "Origin": origin,
+                    "Cookie": "pi_chat_session=test-token",
+                },
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, "application/pdf")
+        self.assertEqual(body, b"%PDF-test")
+        pdf_export.assert_called_once_with("Bericht", "## Ergebnis")
+
+    def test_completed_chat_persists_document_export_metadata(self):
+        class FakeResponse:
+            def __iter__(self):
+                return iter((
+                    b'data: {"choices":[{"delta":{"content":"## Ergebnis\\n\\nText"}}]}\n',
+                    b"data: [DONE]\n",
+                ))
+
+            def close(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = os.path.join(directory, "chat.db")
+            with mock.patch.object(server, "DB_PATH", database):
+                server.init_db()
+                connection = server.db()
+                try:
+                    now = time.time()
+                    cursor = connection.execute(
+                        "INSERT INTO chats(user_id,title,created_at,updated_at) VALUES(?,?,?,?)",
+                        (7, "Bericht", now, now),
+                    )
+                    chat_id = str(cursor.lastrowid)
+                    connection.commit()
+                finally:
+                    connection.close()
+
+                events = []
+                with (
+                    mock.patch.object(server, "get_key", return_value="offline-test-key"),
+                    mock.patch.object(
+                        server, "urlopen_with_timeouts", return_value=FakeResponse()),
+                ):
+                    server.run_stream({
+                        "user_id": 7,
+                        "chat_id": chat_id,
+                        "model": "offline-test-model",
+                        "history": [
+                            {"role": "system", "content": "Erstelle ein PDF."},
+                            {"role": "user", "content": "Erstelle ein PDF."},
+                        ],
+                        "thinking": False,
+                        "level": "medium",
+                        "research_question": "",
+                        "export_format": "pdf",
+                        "export_title": "Bericht",
+                        "stop": False,
+                    }, events.append)
+
+                connection = server.db()
+                try:
+                    row = connection.execute(
+                        "SELECT content,meta FROM messages WHERE chat_id=? AND role='assistant'",
+                        (chat_id,),
+                    ).fetchone()
+                finally:
+                    connection.close()
+        self.assertIn("## Ergebnis", row["content"])
+        self.assertEqual(json.loads(row["meta"])["export_format"], "pdf")
+        self.assertEqual(json.loads(row["meta"])["export_title"], "Bericht")
+        self.assertEqual(events[-1]["type"], "done")
+        self.assertEqual(events[-1]["export_format"], "pdf")
+
     def request(self, method, path, body=None, headers=None):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         try:
@@ -1066,6 +1176,240 @@ class UnifiedAppRoutingTests(unittest.TestCase):
                     self.assertEqual(file.read(), "second")
                 self.assertIsNone(server.code_safe_path(
                     "../%s/same.txt" % second_id, first_workspace))
+
+    def test_code_sandbox_cd_persists_container_root_and_previous_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace_root = os.path.join(directory, "workspace")
+            os.makedirs(workspace_root)
+            with mock.patch.object(
+                server, "CODE_DB_PATH", os.path.join(directory, "code.db")
+            ), mock.patch.object(
+                server, "load_config", return_value={"CODE_DIR": workspace_root}
+            ), mock.patch.object(
+                server, "DB_PATH", os.path.join(directory, "chat.db")
+            ):
+                server.init_db()
+                server.init_code_db()
+                chat_id, _ = server.code_start_chat(
+                    "Sandbox shell", "test-model", "medium", "accept", user_id=7)
+                workspace = server.code_workspace_for_chat(chat_id)
+                now = time.time()
+                conn = server.code_db()
+                try:
+                    conn.execute(
+                        "INSERT INTO code_sandbox("
+                        "chat_id,sandbox_id,owner_user_id,runtime_id,workspace_path,status,"
+                        "visibility,current_cwd,previous_cwd,created_at,last_activity,preview_status"
+                        ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (chat_id, "sandbox-" + chat_id, 7, server.CODE_SANDBOX_IMAGE,
+                         workspace, "running", "private", "/workspace", "/workspace",
+                         now, now, "none"),
+                    )
+                    conn.commit()
+                finally:
+                    conn.close()
+
+                with mock.patch.object(
+                    server, "code_sandbox_status",
+                    side_effect=lambda current_chat, user_id: server.code_sandbox_row(current_chat, user_id),
+                ), mock.patch.object(
+                    server, "code_docker_json",
+                    return_value=type("DockerResult", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
+                ):
+                    root = server.code_sandbox_exec(chat_id, 7, "cd /")
+                    self.assertTrue(root["ok"])
+                    self.assertEqual(root["cwd"], "/")
+                    self.assertEqual(server.code_sandbox_row(chat_id, 7)["current_cwd"], "/")
+
+                    previous = server.code_sandbox_exec(chat_id, 7, "cd -")
+                    self.assertTrue(previous["ok"])
+                    self.assertEqual(previous["cwd"], "/workspace")
+                    self.assertEqual(server.code_sandbox_row(chat_id, 7)["previous_cwd"], "/")
+
+    def test_terminal_server_command_uses_auto_detected_execution(self):
+        chat_id = "a" * 24
+        process = {"id": "exec-test", "status": "healthy", "process_type": "webserver"}
+        output = {
+            "status": "healthy", "process_type": "webserver",
+            "stdout": "", "stderr": "", "exit_code": None,
+            "stdout_offset": 0, "stderr_offset": 0,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.object(
+                server, "code_sandbox_status",
+                return_value={
+                    "status": "running",
+                    "current_cwd": "/workspace",
+                    "workspace_path": directory,
+                },
+            ), mock.patch.object(
+                server, "code_sandbox_start_execution", return_value=process,
+            ) as start_execution, mock.patch.object(
+                server, "code_sandbox_process_output", return_value=output,
+            ), mock.patch.object(
+                server, "CODE_DB_PATH", os.path.join(directory, "code.db")
+            ):
+                server.init_code_db()
+                result = server.code_sandbox_exec(chat_id, 7, "python3 server.py")
+
+        start_execution.assert_called_once_with(
+            chat_id, 7, "python3 server.py", timeout=60, auto_preview=True)
+        self.assertTrue(result["ok"])
+        self.assertIs(result["process"], process)
+        self.assertEqual(result["status"], "healthy")
+        self.assertIn("Anwendung ist erreichbar", result["out"])
+
+    def test_preview_candidates_only_trigger_detection_not_preview_registration(self):
+        for command in (
+            "python3 server.py",
+            "python3 app.py",
+            "python3 -m http.server",
+            "npm start",
+            "npm run dev",
+            "node server.js",
+            "uvicorn app:app",
+        ):
+            with self.subTest(command=command):
+                self.assertTrue(server.code_is_preview_command(command))
+        self.assertFalse(server.code_is_preview_command("python3 -c 'print(1)'"))
+        self.assertFalse(server.code_is_preview_command("python3 count_to_trillion.py"))
+
+    def test_failed_candidate_execution_returns_process_output_and_exit_code(self):
+        chat_id = "c" * 24
+        process = {
+            "id": "exec-failed",
+            "status": "failed",
+            "process_type": "execution",
+        }
+        output = {
+            "status": "failed", "process_type": "execution",
+            "stdout": "", "stderr": "Traceback: import failed",
+            "exit_code": 1, "stdout_offset": 0, "stderr_offset": 0,
+        }
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(
+            server, "code_sandbox_status",
+            return_value={
+                "status": "running", "current_cwd": "/workspace",
+                "workspace_path": directory,
+            },
+        ), mock.patch.object(
+            server, "code_sandbox_start_execution", return_value=process,
+        ), mock.patch.object(
+            server, "code_sandbox_process_output", return_value=output,
+        ), mock.patch.object(
+            server, "CODE_DB_PATH", os.path.join(directory, "code.db")
+        ):
+            server.init_code_db()
+            result = server.code_sandbox_exec(chat_id, 7, "python3 server.py")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["exit_code"], 1)
+        self.assertEqual(result["stderr"], "Traceback: import failed")
+        self.assertEqual(result["status"], "failed")
+        self.assertNotIn("Prozess läuft, aber", result["out"])
+
+    def test_execution_output_keeps_streams_separate_and_supports_offsets(self):
+        chat_id = "d" * 24
+        process_id = "exec-" + "e" * 24
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(
+            server, "CODE_DB_PATH", os.path.join(directory, "code.db")
+        ):
+            server.init_code_db()
+            now = time.time()
+            conn = server.code_db()
+            try:
+                conn.execute(
+                    "INSERT INTO code_chats(id,title,context,model,effort,mode,created_at,updated_at) "
+                    "VALUES(?,?,?,?,?,?,?,?)",
+                    (chat_id, "Terminal", "", "test", "medium", "accept", now, now),
+                )
+                conn.execute(
+                    "INSERT INTO code_sandbox_process("
+                    "id,chat_id,owner_user_id,command,cwd,log_path,created_at,updated_at"
+                    ") VALUES(?,?,?,?,?,?,?,?)",
+                    (process_id, chat_id, 7, "python script.py", "/workspace",
+                     "/tmp/" + process_id + ".stdout.log", now, now),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+            payload = {
+                "stdout": "new output\n",
+                "stderr": "warning\n",
+                "stdout_offset": 21,
+                "stderr_offset": 14,
+            }
+            docker_result = type("DockerResult", (), {
+                "returncode": 0, "stdout": json.dumps(payload), "stderr": "",
+            })()
+            with mock.patch.object(
+                server, "code_sandbox_name", return_value="sandbox-" + chat_id,
+            ), mock.patch.object(
+                server, "code_sandbox_process_snapshot",
+                return_value={
+                    "status": "running", "process_type": "execution",
+                    "exit_code": None, "last_error": "",
+                },
+            ), mock.patch.object(
+                server, "code_docker_json", return_value=docker_result,
+            ) as docker_call:
+                output = server.code_sandbox_process_output(
+                    chat_id, 7, process_id, stdout_offset=9, stderr_offset=4)
+
+        self.assertEqual(output["stdout"], "new output\n")
+        self.assertEqual(output["stderr"], "warning\n")
+        self.assertEqual(output["stdout_offset"], 21)
+        self.assertEqual(output["stderr_offset"], 14)
+        self.assertEqual(output["process_type"], "execution")
+        self.assertIn("9", docker_call.call_args.args[0])
+
+    def test_virtual_preview_supervisor_scripts_are_valid_python(self):
+        compile(server.CODE_PROCESS_SUPERVISOR_SCRIPT, "supervisor.py", "exec")
+        compile(server.CODE_PROCESS_STATE_SCRIPT, "process_state.py", "exec")
+
+    def test_sandbox_public_view_hides_internal_endpoint_details(self):
+        view = server.code_sandbox_public_view("a" * 24, {
+            "status": "running",
+            "visibility": "private",
+            "preview_status": "healthy",
+            "preview_port": 43719,
+            "preview_host": "127.0.0.1",
+            "workspace_path": "C:\\private\\workspace",
+        })
+        self.assertEqual(view["preview_status"], "healthy")
+        self.assertEqual(view["preview_url"], "/preview/" + "a" * 24 + "/")
+        self.assertNotIn("preview_port", view)
+        self.assertNotIn("preview_host", view)
+        self.assertNotIn("workspace_path", view)
+
+    def test_preview_health_probe_rejects_non_loopback_endpoint_hosts(self):
+        with mock.patch.object(server, "code_docker_json") as docker_call:
+            self.assertFalse(server.code_sandbox_http_probe("a" * 24, 43719, "169.254.169.254"))
+        docker_call.assert_not_called()
+
+    def test_chat_uuid_preview_alias_dispatches_to_code_proxy(self):
+        handler = server.UnifiedHandler.__new__(server.UnifiedHandler)
+        handler.path = "/" + "a" * 24 + "/assets/site.css"
+        self.assertIs(server.UnifiedHandler._handler_for_path(handler), server.CodeHandler)
+
+    def test_sandbox_rejects_a_container_mounted_to_another_workspace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace_root = os.path.join(directory, "workspace")
+            chat_id = "b" * 24
+            workspace = os.path.join(workspace_root, chat_id)
+            os.makedirs(workspace)
+            docker_result = type("DockerResult", (), {
+                "returncode": 0,
+                "stdout": "C:\\old-workspace\\chat|/workspace|true\n",
+                "stderr": "",
+            })()
+            with mock.patch.object(
+                server, "load_config", return_value={"CODE_DIR": workspace_root}
+            ), mock.patch.object(
+                server, "code_docker_json", return_value=docker_result
+            ):
+                with self.assertRaisesRegex(RuntimeError, "Workspace-Mount"):
+                    server.code_sandbox_validate_binding(
+                        chat_id, server.code_sandbox_name(chat_id), workspace, 1000, 1000)
 
     def test_code_chat_workspace_download_is_zip_and_checks_ownership(self):
         with tempfile.TemporaryDirectory() as directory:

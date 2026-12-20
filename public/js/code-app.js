@@ -48,6 +48,13 @@
     x.ontimeout = function () { cb("Zeitüberschreitung"); };
     x.send(data !== null && data !== undefined ? JSON.stringify(data) : null);
   }
+  function readSandboxTabs() {
+    try {
+      var tabs = JSON.parse(LS.get("cc_sandbox_tabs") || "{}");
+      return tabs && typeof tabs === "object" && !Array.isArray(tabs) ? tabs : {};
+    }
+    catch (e) { return {}; }
+  }
 
   var EFFORTS = [["low", "Niedrig"], ["medium", "Mittel"], ["high", "Hoch"], ["xhigh", "Extra hoch"], ["max", "Max"]];
   var MODES = [["ask", "Um Erlaubnis fragen"], ["accept", "Änderungen akzeptieren"], ["plan", "Planmodus"]];
@@ -67,6 +74,11 @@
     workspace: "code_workspace",
     websiteArtifacts: [],
     activeWebsiteArtifact: null,
+    sandboxVisibility: "private",
+    sandboxTab: "chat",
+    sandboxTabs: readSandboxTabs(),
+    terminalExecutions: {},
+    terminalHistoryChatId: null,
     artifactRequestSeq: 0,
     streaming: false,
     es: null,
@@ -471,6 +483,410 @@
     $("downloadWorkspaceBtn").disabled = !state.chatId;
   }
 
+  function loadSandboxStatus() {
+    if (!state.chatId) { return; }
+    xhr("GET", "/api/code/sandboxes/" + encodeURIComponent(state.chatId) + "/status",
+      null, function (err, data) {
+        if (err || !data || !data.sandbox) { setStatus("Sandbox nicht verfügbar"); return; }
+        var sandbox = data.sandbox;
+        state.sandboxVisibility = sandbox.visibility || "private";
+        var toggle = $("visibilityToggle");
+        if (toggle) {
+          toggle.disabled = false;
+          toggle.getElementsByTagName("span")[0].textContent =
+            state.sandboxVisibility === "public" ? "Öffentlich" : "Privat";
+          toggle.title = state.sandboxVisibility === "public"
+            ? "Öffentliche Vorschau deaktivieren"
+            : "Vorschau öffentlich freigeben";
+        }
+        var label = sandbox.status === "running" ? "Sandbox bereit" : "Sandbox: " + (sandbox.status || "unbekannt");
+        if (sandbox.last_error) { label += " · " + sandbox.last_error; }
+        if (sandbox.preview_status === "healthy") { label += " · Preview erreichbar"; }
+        setStatus(label);
+      });
+  }
+
+  function toggleSandboxVisibility() {
+    if (!state.chatId) { return; }
+    var makePublic = state.sandboxVisibility !== "public";
+    if (makePublic && !window.confirm(
+      "Die Vorschau dieser Sitzung öffentlich verfügbar machen? Besucher sehen nur die laufende Website und erhalten keinen Zugriff auf Chat, Terminal oder Dateien."
+    )) { return; }
+    xhr("POST", "/api/code/sandboxes/" + encodeURIComponent(state.chatId) + "/visibility",
+      { visibility: makePublic ? "public" : "private" },
+      function (err, data) {
+        if (err) { setStatus(err); return; }
+        state.sandboxVisibility = data.visibility;
+        $("visibilityToggle").getElementsByTagName("span")[0].textContent =
+          data.visibility === "public" ? "Öffentlich" : "Privat";
+        setStatus(data.visibility === "public"
+          ? "Öffentliche Vorschau · " + data.preview_url
+          : "Vorschau wieder privat");
+      });
+  }
+
+  function switchSandboxTab(name) {
+    state.sandboxTab = name;
+    if (state.chatId) {
+      state.sandboxTabs[state.chatId] = name;
+      LS.set("cc_sandbox_tabs", JSON.stringify(state.sandboxTabs));
+    }
+    var buttons = $("sandboxTabs").querySelectorAll("button");
+    for (var i = 0; i < buttons.length; i++) {
+      var active = buttons[i].getAttribute("data-sandbox-tab") === name;
+      buttons[i].className = active ? "active" : "";
+      buttons[i].setAttribute("aria-selected", active ? "true" : "false");
+    }
+    if (name === "chat") {
+      $("sandboxPanel").hidden = true;
+      $("scroll").style.display = "";
+      $("composer").style.display = "";
+      updateTerminalControls();
+      return;
+    }
+    $("sandboxPanel").hidden = false;
+    $("scroll").style.display = "none";
+    $("composer").style.display = "none";
+    var views = ["terminal", "files", "preview", "processes"];
+    for (var j = 0; j < views.length; j++) {
+      $("sandbox" + views[j].charAt(0).toUpperCase() + views[j].slice(1)).hidden =
+        views[j] !== name;
+    }
+    if (name === "terminal") { $("terminalInput").focus(); }
+    if (name === "terminal") { loadTerminalHistory(); }
+    if (name === "files") { loadSandboxFiles(); }
+    if (name === "preview") { loadSandboxPreview(); }
+    if (name === "processes") { loadSandboxProcesses(); }
+    updateTerminalControls();
+  }
+
+  function loadSandboxFiles() {
+    if (!state.chatId) { $("sandboxFiles").textContent = "Noch keine Sandbox."; return; }
+    xhr("GET", "/api/code/sandboxes/" + encodeURIComponent(state.chatId) + "/files",
+      null, function (err, data) {
+        if (err) { $("sandboxFiles").textContent = err; return; }
+        $("sandboxFiles").innerHTML = "";
+        var files = data.files || [];
+        if (!files.length) { $("sandboxFiles").textContent = "Das Arbeitsverzeichnis ist leer."; return; }
+        for (var i = 0; i < files.length; i++) {
+          var row = el("div", "sandbox-view-file");
+          row.appendChild(el("span", "", files[i].path));
+          row.appendChild(el("span", "", files[i].size + " B"));
+          $("sandboxFiles").appendChild(row);
+        }
+      });
+  }
+
+  function loadSandboxPreview() {
+    if (!state.chatId) {
+      $("sandboxPreviewFrame").removeAttribute("src");
+      $("sandboxPreviewStatus").textContent = "Noch keine Sandbox.";
+      return;
+    }
+    var chatId = state.chatId;
+    xhr("GET", "/api/code/sandboxes/" + encodeURIComponent(chatId) + "/preview",
+      null, function (err, data) {
+        if (err || !data) {
+          $("sandboxPreviewFrame").removeAttribute("src");
+          $("sandboxPreviewStatus").textContent = err || "Preview-Status nicht verfügbar.";
+          return;
+        }
+        if (data.status === "healthy") {
+          $("sandboxPreviewStatus").hidden = true;
+          var frame = $("sandboxPreviewFrame");
+          var src = data.preview_url || "/preview/" + encodeURIComponent(chatId) + "/";
+          if (frame.getAttribute("src") !== src) { frame.src = src; }
+          return;
+        }
+        $("sandboxPreviewFrame").removeAttribute("src");
+        $("sandboxPreviewStatus").hidden = false;
+        if (data.status === "starting" || data.status === "running" || data.status === "created") {
+          $("sandboxPreviewStatus").textContent =
+            "Anwendung wird gestartet. Preview wird eingerichtet.";
+        } else if (data.status === "unhealthy") {
+          $("sandboxPreviewStatus").textContent =
+            "Anwendung ist gestartet, aber kein HTTP-Endpunkt ist erreichbar. Prozessausgabe prüfen.";
+        } else if (data.status === "failed" || data.status === "exited") {
+          $("sandboxPreviewStatus").textContent =
+            "Anwendung konnte nicht gestartet werden. Prozessausgabe anzeigen.";
+        } else {
+          $("sandboxPreviewStatus").textContent = "Noch keine Anwendung für die Preview gestartet.";
+        }
+        if (state.sandboxTab === "preview" &&
+            (data.status === "starting" || data.status === "running" || data.status === "created")) {
+          window.setTimeout(function () {
+            if (state.sandboxTab === "preview" && state.chatId === chatId) {
+              loadSandboxPreview();
+            }
+          }, 1200);
+        }
+      });
+  }
+
+  function sandboxProcessStatusLabel(status) {
+    var labels = {
+      created: "Erstellt",
+      starting: "Startet",
+      running: "Läuft",
+      healthy: "Erreichbar",
+      unhealthy: "Kein HTTP-Endpunkt",
+      exited: "Beendet",
+      failed: "Fehlgeschlagen",
+      stopped: "Gestoppt",
+      timed_out: "Zeitlimit erreicht"
+    };
+    return labels[status] || status || "Unbekannt";
+  }
+
+  function loadSandboxProcesses() {
+    if (!state.chatId) { $("sandboxProcesses").textContent = "Noch keine Sandbox."; return; }
+    xhr("GET", "/api/code/sandboxes/" + encodeURIComponent(state.chatId) + "/processes",
+      null, function (err, data) {
+        if (err) { $("sandboxProcesses").textContent = err; return; }
+        $("sandboxProcesses").innerHTML = "";
+        var processes = data.processes || [];
+        if (!processes.length) { $("sandboxProcesses").textContent = "Keine Prozesse gestartet."; return; }
+        for (var i = 0; i < processes.length; i++) {
+          var process = processes[i];
+          var row = el("div", "sandbox-process");
+          row.appendChild(el("div", "sandbox-process-command", process.command));
+          row.appendChild(el("div", "sandbox-process-status",
+            (process.process_type === "execution" ? "Ausführung · " : "Webserver · ") +
+            sandboxProcessStatusLabel(process.status) +
+            (process.preview_status && process.preview_status !== "none"
+              ? " · Preview " + sandboxProcessStatusLabel(process.preview_status) : "") +
+            (process.exit_code !== null && process.exit_code !== undefined
+              ? " · Exit-Code " + process.exit_code : "") +
+            (process.last_error ? " · " + process.last_error : "")));
+          var actions = el("div", "sandbox-process-actions");
+          var outputButton = el("button", "", "Ausgabe");
+          outputButton.type = "button";
+          outputButton.onclick = (function (processId, processRow) {
+            return function () {
+              xhr("GET", "/api/code/sandboxes/" + encodeURIComponent(state.chatId) +
+                "/processes/" + encodeURIComponent(processId) + "/output",
+                null, function (outputError, outputData) {
+                  var log = processRow.querySelector(".sandbox-process-output");
+                  if (!log) {
+                    log = el("pre", "sandbox-process-output");
+                    processRow.appendChild(log);
+                  }
+                  if (outputError) { log.textContent = outputError; return; }
+                  var result = outputData.process || {};
+                  log.textContent = (result.stdout || "") +
+                    (result.stderr ? "\n[stderr]\n" + result.stderr : "") ||
+                    "(keine Ausgabe)";
+                });
+            };
+          })(process.id, row);
+          actions.appendChild(outputButton);
+          var stopButton = el("button", "", "Stoppen");
+          stopButton.type = "button";
+          stopButton.disabled = ["stopped", "exited", "failed", "timed_out"].indexOf(process.status) !== -1;
+          stopButton.onclick = (function (processId) {
+            return function () {
+              xhr("POST", "/api/code/sandboxes/" + encodeURIComponent(state.chatId) +
+                "/processes/" + encodeURIComponent(processId) + "/stop",
+                {}, function (stopError) {
+                  if (stopError) { setStatus(stopError); return; }
+                  loadSandboxProcesses();
+                });
+            };
+          })(process.id);
+          actions.appendChild(stopButton);
+          row.appendChild(actions);
+          $("sandboxProcesses").appendChild(row);
+        }
+      });
+  }
+
+  function updateTerminalControls() {
+    var execution = state.chatId && state.terminalExecutions[state.chatId];
+    $("terminalCancelBtn").hidden = !execution;
+    $("terminalCancelBtn").disabled = !!(execution && execution.stopping);
+    $("terminalInput").disabled = !!execution;
+  }
+
+  function loadTerminalHistory() {
+    if (!state.chatId) {
+      $("terminalOutput").textContent = "";
+      state.terminalHistoryChatId = null;
+      updateTerminalControls();
+      return;
+    }
+    var chatId = state.chatId;
+    if (state.terminalHistoryChatId === chatId) { return; }
+    xhr("GET", "/api/code/sandboxes/" + encodeURIComponent(chatId) + "/terminal",
+      null, function (err, data) {
+        if (state.chatId !== chatId) { return; }
+        if (err) {
+          $("terminalOutput").textContent = "Terminalverlauf konnte nicht geladen werden: " + err;
+          return;
+        }
+        state.terminalHistoryChatId = chatId;
+        var executions = (data && data.executions) || [];
+        var text = "";
+        for (var i = 0; i < executions.length; i++) {
+          var execution = executions[i];
+          text += "$ " + execution.command + "\n";
+          text += execution.stdout || "";
+          if (execution.stderr) {
+            text += (text.charAt(text.length - 1) === "\n" ? "" : "\n") +
+              "[stderr]\n" + execution.stderr;
+          }
+          if (["running", "starting", "created"].indexOf(execution.status) !== -1) {
+            text += "\n[Ausführung läuft · " + execution.id + "]";
+          } else if (execution.status === "healthy" &&
+              execution.process_type === "webserver") {
+            text += "\n[Preview ist erreichbar]";
+          } else if (execution.status === "timed_out") {
+            text += "\n[Zeitlimit erreicht]";
+          } else if (execution.exit_code !== null && execution.exit_code !== undefined) {
+            text += "\n[Exit-Code " + execution.exit_code + "]";
+          }
+          text += "\n";
+        }
+        $("terminalOutput").textContent = text;
+        $("terminalOutput").scrollTop = $("terminalOutput").scrollHeight;
+        updateTerminalControls();
+      });
+  }
+
+  function appendTerminalText(chatId, text) {
+    if (!text || state.chatId !== chatId) { return; }
+    var output = $("terminalOutput");
+    output.textContent += text;
+    output.scrollTop = output.scrollHeight;
+  }
+
+  function setTerminalStatus(chatId, text) {
+    if (state.chatId === chatId) { setStatus(text); }
+  }
+
+  function pollTerminalExecution(execution) {
+    if (!execution || execution.polling) { return; }
+    execution.polling = true;
+    var url = "/api/code/sandboxes/" + encodeURIComponent(execution.chatId) +
+      "/processes/" + encodeURIComponent(execution.id) + "/output" +
+      "?stdout_offset=" + execution.stdoutOffset +
+      "&stderr_offset=" + execution.stderrOffset;
+    xhr("GET", url, null, function (err, data) {
+      execution.polling = false;
+      if (err) {
+        execution.errors = (execution.errors || 0) + 1;
+        if (execution.errors > 4) {
+          appendTerminalText(execution.chatId, "\n" + err + "\n");
+          delete state.terminalExecutions[execution.chatId];
+          updateTerminalControls();
+          return;
+        }
+        window.setTimeout(function () { pollTerminalExecution(execution); }, 500);
+        return;
+      }
+      execution.errors = 0;
+      var process = data && data.process ? data.process : {};
+      execution.stdoutOffset = process.stdout_offset || execution.stdoutOffset;
+      execution.stderrOffset = process.stderr_offset || execution.stderrOffset;
+      appendTerminalText(execution.chatId, process.stdout || "");
+      if (process.stderr) {
+        appendTerminalText(execution.chatId, "\n[stderr]\n" + process.stderr);
+      }
+      if (process.status === "healthy" && process.process_type === "webserver") {
+        appendTerminalText(execution.chatId, "\n[Preview ist erreichbar.]\n");
+        setTerminalStatus(execution.chatId, "Anwendung ist erreichbar.");
+      } else if (process.status === "timed_out") {
+        appendTerminalText(execution.chatId, "\n[Zeitlimit erreicht · Exit-Code 124]\n");
+        setTerminalStatus(execution.chatId, "Zeitlimit erreicht. Prozessausgabe prüfen.");
+      } else if (process.status === "failed") {
+        appendTerminalText(execution.chatId, "\n[Fehlgeschlagen · Exit-Code " +
+          process.exit_code + "]\n");
+        setTerminalStatus(execution.chatId, execution.previewCandidate
+          ? "Anwendung konnte nicht gestartet werden. Prozessausgabe prüfen."
+          : "Ausführung fehlgeschlagen. Prozessausgabe prüfen.");
+      } else if (process.status === "exited") {
+        appendTerminalText(execution.chatId, "\n[Beendet · Exit-Code " +
+          process.exit_code + "]\n");
+        if (process.exit_code === 0) {
+          setTerminalStatus(execution.chatId, "Ausführung abgeschlossen.");
+        }
+      } else if (process.status === "stopped") {
+        appendTerminalText(execution.chatId, "\n[Gestoppt]\n");
+      }
+      var finished = ["healthy", "timed_out", "failed", "exited", "stopped"]
+        .indexOf(process.status) !== -1;
+      if (finished) {
+        delete state.terminalExecutions[execution.chatId];
+        updateTerminalControls();
+        if (state.chatId === execution.chatId && state.sandboxTab === "processes") {
+          loadSandboxProcesses();
+        }
+        return;
+      }
+      window.setTimeout(function () { pollTerminalExecution(execution); }, 300);
+    });
+  }
+
+  function executeTerminalCommand() {
+    if (!state.chatId) { setStatus("Zuerst eine Code-Sitzung starten."); return; }
+    if (state.terminalExecutions[state.chatId]) { return; }
+    var input = $("terminalInput");
+    var command = input.value.replace(/^\s+|\s+$/g, "");
+    if (!command) { return; }
+    var chatId = state.chatId;
+    input.value = "";
+    var output = $("terminalOutput");
+    output.textContent += "$ " + command + "\n";
+    state.terminalHistoryChatId = chatId;
+    xhr("POST", "/api/code/sandboxes/" + encodeURIComponent(chatId) + "/exec",
+      { command: command, timeout: 300 }, function (err, data) {
+        if (err) {
+          appendTerminalText(chatId, err + "\n");
+          return;
+        }
+        if (!data || !data.execution_id) {
+          appendTerminalText(chatId, (data && data.out ? data.out : "(keine Ausgabe)") + "\n");
+          state.terminalHistoryChatId = null;
+          updateTerminalControls();
+          return;
+        }
+        var execution = {
+          chatId: chatId,
+          id: data.execution_id,
+          stdoutOffset: 0,
+          stderrOffset: 0,
+          errors: 0,
+          polling: false,
+          stopping: false,
+          previewCandidate: !!data.preview_pending
+        };
+        state.terminalExecutions[chatId] = execution;
+        setTerminalStatus(chatId, execution.previewCandidate
+          ? "Anwendung wird gestartet. Preview wird eingerichtet."
+          : "Ausführung gestartet.");
+        updateTerminalControls();
+        pollTerminalExecution(execution);
+      });
+  }
+
+  function stopTerminalExecution() {
+    var execution = state.chatId && state.terminalExecutions[state.chatId];
+    if (!execution || execution.stopping) { return; }
+    execution.stopping = true;
+    updateTerminalControls();
+    xhr("POST", "/api/code/sandboxes/" + encodeURIComponent(execution.chatId) +
+      "/processes/" + encodeURIComponent(execution.id) + "/stop", {},
+      function (err) {
+        if (err) {
+          execution.stopping = false;
+          appendTerminalText(execution.chatId, "\nStoppen fehlgeschlagen: " + err + "\n");
+          updateTerminalControls();
+          return;
+        }
+        appendTerminalText(execution.chatId, "\n[Stoppen angefordert]\n");
+        pollTerminalExecution(execution);
+      });
+  }
+
   /* Stream */
   function setStatus(t) { $("status").textContent = t || ""; }
   function setSend(stop) {
@@ -506,6 +922,7 @@
       state.chatId = data.chat_id;
       LS.set("cc_chat_id", state.chatId);
       updateLabels();
+      loadSandboxStatus();
       if (isNewChat) { $("chatTitle").textContent = chatTitleFor(text); }
       refreshChatList();
       state.streamId = data.stream_id;
@@ -539,6 +956,13 @@
           appendAssistantDelta(ai, d.c);
         }
         if (nearBottom()) { toBottom(); }
+        return;
+      }
+      if (d.type === "terminal_output") {
+        appendTerminalText(state.chatId, d.stdout || "");
+        if (d.stderr) {
+          appendTerminalText(state.chatId, "\n[stderr]\n" + d.stderr);
+        }
         return;
       }
       if (d.type === "toolgroup") {
@@ -912,8 +1336,15 @@
       state.skillIds = Array.isArray(data.chat.skill_ids) ? data.chat.skill_ids.slice() : [];
       state.newSessionChosen = false;
       LS.set("cc_chat_id", state.chatId);
+      state.terminalHistoryChatId = null;
+      var savedTab = state.sandboxTabs[state.chatId];
+      if (["chat", "terminal", "files", "preview", "processes"].indexOf(savedTab) === -1) {
+        savedTab = "chat";
+      }
+      switchSandboxTab(savedTab);
       $("chatTitle").textContent = data.chat.title;
       updateLabels();
+      loadSandboxStatus();
       state.model = data.chat.model || state.model;
       state.effort = data.chat.effort || state.effort;
       state.mode = data.chat.mode || state.mode;
@@ -1083,6 +1514,7 @@
       else {
         state.chatId = null;
         LS.remove("cc_chat_id");
+        switchSandboxTab("chat");
         updateLabels();
         renderChatList();
       }
@@ -1093,6 +1525,9 @@
     state.loadSeq++;
     state.chatId = null;
     state.skillIds = [];
+    state.terminalHistoryChatId = null;
+    $("terminalOutput").textContent = "";
+    switchSandboxTab("chat");
     renderSkillPicker();
     state.historyLoading = false;
     state.newSessionChosen = true;
@@ -1100,6 +1535,8 @@
     $("msgs").innerHTML = "";
     $("chatTitle").textContent = "Neue Sitzung";
     updateLabels();
+    $("visibilityToggle").disabled = true;
+    $("visibilityToggle").getElementsByTagName("span")[0].textContent = "Privat";
     setStatus("");
     renderChatList();
     closeSidebarOnMobile();
@@ -1146,6 +1583,7 @@
       if (!state.chatId) { return; }
       window.location.href = "/api/code/chat/" + encodeURIComponent(state.chatId) + "/download";
     };
+    $("visibilityToggle").onclick = toggleSandboxVisibility;
     window.addEventListener("resize", function () {
       if (window.innerWidth <= 760) {
         document.body.classList.remove("sidebar-collapsed");
@@ -1180,6 +1618,19 @@
       if (dp.style.display === "block" && !dp.contains(t) && !$("modeBtn").contains(t)) { dp.style.display = "none"; }
     });
     $("sendBtn").onclick = send;
+    var sandboxButtons = $("sandboxTabs").querySelectorAll("button");
+    for (var tabIndex = 0; tabIndex < sandboxButtons.length; tabIndex++) {
+      (function (button) {
+        button.onclick = function () {
+          switchSandboxTab(button.getAttribute("data-sandbox-tab"));
+        };
+      })(sandboxButtons[tabIndex]);
+    }
+    $("terminalForm").onsubmit = function (event) {
+      event.preventDefault();
+      executeTerminalCommand();
+    };
+    $("terminalCancelBtn").onclick = stopTerminalExecution;
     $("skillImportBtn").onclick = importSkill;
     $("skillPickerBtn").onclick = openSkillPicker;
     $("skillClose").onclick = closeSkillPicker;

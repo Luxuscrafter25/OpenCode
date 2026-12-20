@@ -13,7 +13,8 @@ OpenChat is a self-hostable AI web application built around NVIDIA AI models. It
 - Streaming responses.
 - Model selection.
 - Web research integration.
-- File uploads and conversation exports, including editable PowerPoint decks.
+- File uploads and conversation exports. Requests for Word, PowerPoint, Excel, or PDF files
+  are automatically exported and offered as downloads in the chat.
 - Account-level preferences for the assistant's response style across Chat, Learning, and Code.
 
 ### Learning Workspace
@@ -27,6 +28,9 @@ OpenChat is a self-hostable AI web application built around NVIDIA AI models. It
 - Dedicated coding interface.
 - Project-based workspace.
 - Scoped file access and file tools.
+- Persistent, per-chat Linux execution sandboxes (Docker required).
+- Managed terminal executions with live stdout/stderr, per-chat history, timeouts, and cancellation.
+- Automatic preview registration only after an HTTP endpoint responds successfully.
 - Code-focused assistance.
 
 ### Technical Foundation
@@ -63,6 +67,27 @@ attachments.
 - pip
 - NVIDIA API key
 - Git
+
+The Code Assistant additionally requires Docker Engine and the Docker CLI.
+On Windows, use Docker Desktop with the WSL 2 Linux engine. Each Code chat has
+its own container and private internal Docker network; project files persist in
+`CODE_DIR`. The app does not execute Code-mode commands on the Windows host.
+On Linux, containers run as the OpenChat service UID/GID when the service is
+unprivileged. If OpenChat runs as root, sandboxes still run as the non-root
+`CODE_SANDBOX_UID` / `CODE_SANDBOX_GID` (default `1000:1000`), and only the
+individual chat workspace receives matching ownership and write permissions.
+Existing containers with a different mount or UID/GID are preserved and report
+the mismatch rather than silently switching workspaces.
+
+The Code terminal uses Bash built-ins and preserves `cd` between commands.
+Long-running web-server commands such as `python3 server.py`, `python3 app.py`,
+and `npm start` are managed by a persistent in-container process supervisor.
+The runtime assigns an ephemeral internal `PORT`, checks for a real HTTP
+response, and routes the application through `/preview/<chat-id>/` (the
+UUID-only `/<chat-id>/` path is also accepted). Sandbox ports are not published
+on the host and users do not configure application ports. Python and Node web
+servers should bind to `0.0.0.0` and read the runtime-provided `PORT`. A static
+`index.html` can also be previewed without creating a separate server file.
 
 Optional features may require additional NVIDIA services or TLS configuration.
 
@@ -107,6 +132,42 @@ Install dependencies:
 python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
+
+### Docker for Code Assistant
+
+**Windows (PowerShell, if Docker Desktop is not installed):**
+
+```powershell
+winget install --exact --id Docker.DockerDesktop
+```
+
+Open Docker Desktop, enable its WSL 2 based Linux engine, and wait until it is
+running. Verify it and fetch the Python/Node runtime image used by Code mode:
+
+```powershell
+docker info
+docker pull nikolaik/python-nodejs:python3.12-nodejs22-slim
+```
+
+**Debian / Raspberry Pi OS (Docker Engine):**
+
+```bash
+sudo apt-get update
+sudo apt-get install -y docker.io
+sudo systemctl enable --now docker
+sudo usermod -aG docker "$USER"
+```
+
+Log out and back in after adding the account to the `docker` group, then verify
+and fetch the runtime image:
+
+```bash
+docker info
+docker pull nikolaik/python-nodejs:python3.12-nodejs22-slim
+```
+
+If Docker is not installed or its Engine is stopped, Code mode refuses to run
+commands and reports the prerequisite instead of falling back to a host shell.
 
 Configure your API key using the local configuration file or environment variables. Never commit API keys or other credentials.
 

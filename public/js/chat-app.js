@@ -627,10 +627,12 @@
     $("messages").appendChild(wrap);
     scrollBottom();
   }
-  function exportOffice(content, fileFormat, button) {
+  function exportOffice(content, fileFormat, button, title, automatic) {
+    var labels = { docx: "Word", pptx: "PowerPoint", xlsx: "Excel", pdf: "PDF" };
+    var label = labels[fileFormat] || "Datei";
     var oldText = button.textContent;
     button.disabled = true;
-    button.textContent = "Erstelle …";
+    button.textContent = automatic ? label + " wird erstellt …" : "Erstelle …";
     var request = new XMLHttpRequest();
     request.open("POST", "/api/chat/export", true);
     request.timeout = 120000;
@@ -638,7 +640,7 @@
     request.setRequestHeader("Content-Type", "application/json");
     request.onload = function () {
       button.disabled = false;
-      button.textContent = oldText;
+      button.textContent = automatic ? "Erneut versuchen" : oldText;
       if (request.status < 200 || request.status >= 300) {
         var reader = new FileReader();
         reader.onload = function () {
@@ -651,13 +653,23 @@
         };
         reader.onerror = function () { showErr("Office-Export fehlgeschlagen (HTTP " + request.status + ")."); };
         reader.readAsText(request.response);
+        if (automatic) {
+          button.onclick = function () { exportOffice(content, fileFormat, button, title, true); };
+        }
         return;
       }
-      var extensions = { docx: "docx", pptx: "pptx", xlsx: "xlsx" };
+      var extensions = { docx: "docx", pptx: "pptx", xlsx: "xlsx", pdf: "pdf" };
       var url = window.URL.createObjectURL(request.response);
       var link = document.createElement("a");
       link.href = url;
       link.download = "pi-chat." + extensions[fileFormat];
+      if (automatic) {
+        link.className = "exportbtn";
+        link.textContent = label + " herunterladen";
+        link.title = label + "-Datei herunterladen";
+        button.parentNode.replaceChild(link, button);
+        return;
+      }
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -665,27 +677,40 @@
     };
     request.onerror = function () {
       button.disabled = false;
-      button.textContent = oldText;
+      button.textContent = automatic ? "Erneut versuchen" : oldText;
+      if (automatic) {
+        button.onclick = function () { exportOffice(content, fileFormat, button, title, true); };
+      }
       showErr("Verbindung beim Office-Export fehlgeschlagen.");
     };
     request.ontimeout = function () {
       button.disabled = false;
-      button.textContent = oldText;
+      button.textContent = automatic ? "Erneut versuchen" : oldText;
+      if (automatic) {
+        button.onclick = function () { exportOffice(content, fileFormat, button, title, true); };
+      }
       showErr("Zeitüberschreitung beim Office-Export.");
     };
-    request.send(JSON.stringify({ format: fileFormat, title: "OpenChat", content: content }));
+    request.send(JSON.stringify({
+      format: fileFormat,
+      title: title || "OpenChat",
+      content: content
+    }));
   }
   function appendOfficeButtons(foot, content) {
-    var formats = [["docx", "Word"], ["pptx", "PowerPoint"], ["xlsx", "Excel"]];
+    var formats = [["docx", "Word"], ["pptx", "PowerPoint"], ["xlsx", "Excel"], ["pdf", "PDF"]];
+    var buttons = Object.create(null);
     for (var i = 0; i < formats.length; i++) {
       (function (format, label) {
         var button = el("button", "exportbtn", label);
         button.type = "button";
         button.title = label + "-Datei herunterladen";
-        button.onclick = function () { exportOffice(content, format, button); };
+        button.onclick = function () { exportOffice(content, format, button, "OpenChat", false); };
         foot.appendChild(button);
+        buttons[format] = button;
       })(formats[i][0], formats[i][1]);
     }
+    return buttons;
   }
   function addAssistantMsg(content, reasoning, meta) {
     var wrap = el("div", "msg assistant");
@@ -1814,7 +1839,16 @@
     ctx.foot.appendChild(copy);
     appendFeedbackControls(ctx.foot, messageId, currentChat, null, ctx.content);
     appendSourceArtifactControls(ctx.foot, ctx.sources, currentChat, messageId);
-    if (content && !errMsg) { appendOfficeButtons(ctx.foot, content); }
+    var exportButtons = null;
+    if (content && !errMsg) {
+      exportButtons = appendOfficeButtons(ctx.foot, content);
+      if (ctx.exportFormat && !stopped && exportButtons[ctx.exportFormat]) {
+        exportOffice(
+          content, ctx.exportFormat, exportButtons[ctx.exportFormat],
+          ctx.exportTitle, true
+        );
+      }
+    }
     if (ctx.toolMode === "travel_mode" && content && !errMsg) {
       xhr("POST", "/api/artifacts", {
         chat_id: currentChat,
@@ -2097,7 +2131,12 @@
       if (near) { scrollBottom(); }
       return;
     }
-    if (d.type === "done") { finishStream(d.stats, d.stopped, null, d.message_id); return; }
+    if (d.type === "done") {
+      ctx.exportFormat = d.export_format || ctx.exportFormat;
+      ctx.exportTitle = d.export_title || ctx.exportTitle;
+      finishStream(d.stats, d.stopped, null, d.message_id);
+      return;
+    }
     if (d.type === "error") { finishStream(liveStats(ctx), false, d.message); return; }
   }
   function openES(sid) {
@@ -2213,6 +2252,8 @@
       var ctx = startAssistantStream(sentToolMode);
       ctx.streamId = data.stream_id;
       ctx.chatId = data.chat_id;
+      ctx.exportFormat = data.export_format || null;
+      ctx.exportTitle = data.export_title || "";
       streamCtx = ctx;
       openES(data.stream_id);
       loadChats();

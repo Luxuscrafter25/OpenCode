@@ -45,8 +45,34 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></svg>
     <span class="lbl">Download</span>
   </button>
+  <button id="visibilityToggle" class="tbtn" type="button" aria-label="Vorschau-Sichtbarkeit ändern" title="Vorschau-Sichtbarkeit ändern" disabled>
+    <span class="lbl">Privat</span>
+  </button>
   <span id="status" role="status" aria-live="polite"></span>
 </div>
+<nav id="sandboxTabs" class="sandbox-tabs" aria-label="Sandbox-Bereiche">
+  <button type="button" class="active" data-sandbox-tab="chat" aria-selected="true">Chat</button>
+  <button type="button" data-sandbox-tab="terminal" aria-selected="false">Terminal</button>
+  <button type="button" data-sandbox-tab="files" aria-selected="false">Dateien</button>
+  <button type="button" data-sandbox-tab="preview" aria-selected="false">Preview</button>
+  <button type="button" data-sandbox-tab="processes" aria-selected="false">Prozesse</button>
+</nav>
+<section id="sandboxPanel" class="sandbox-panel" hidden>
+  <div id="sandboxTerminal" class="sandbox-view">
+    <pre id="terminalOutput" class="terminal-output" aria-live="polite"></pre>
+    <form id="terminalForm" class="terminal-form">
+      <span class="terminal-prompt">$</span>
+      <button id="terminalCancelBtn" class="terminal-cancel" type="button" hidden>Stoppen</button>
+      <input id="terminalInput" type="text" autocomplete="off" spellcheck="false" placeholder="Befehl ausführen">
+    </form>
+  </div>
+  <div id="sandboxFiles" class="sandbox-view" hidden></div>
+  <div id="sandboxPreview" class="sandbox-view" hidden>
+    <p id="sandboxPreviewStatus" role="status" aria-live="polite">Anwendung wird gestartet. Preview wird eingerichtet.</p>
+    <iframe id="sandboxPreviewFrame" title="Sandbox-Preview" sandbox="allow-scripts allow-forms allow-modals"></iframe>
+  </div>
+  <div id="sandboxProcesses" class="sandbox-view" hidden></div>
+</section>
 <div id="scroll"><div class="inner" id="msgs"></div></div>
 <div id="composer"><div class="cwrap">
   <textarea id="input" rows="1" placeholder="Beschreibe eine Aufgabe … OpenChat Code nutzt die verfügbaren Werkzeuge."></textarea>
