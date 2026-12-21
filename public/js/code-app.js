@@ -1175,20 +1175,74 @@
     code._liveBuffer = buffer;
     code._liveLineContent.textContent = buffer || " ";
   }
-  function livePreviewHtml(source) {
+  function normalizeLivePreviewPath(path) {
+    var parts = String(path || "").replace(/\\/g, "/").replace(/^\.?\//, "").split("/");
+    var output = [];
+    for (var i = 0; i < parts.length; i++) {
+      if (!parts[i] || parts[i] === ".") { continue; }
+      if (parts[i] === "..") { output.pop(); continue; }
+      output.push(parts[i]);
+    }
+    return output.join("/");
+  }
+  function livePreviewFile(liveFiles, htmlPath, reference) {
+    var cleanReference = String(reference || "").split("#")[0].split("?")[0]
+      .replace(/^\.?\//, "");
+    if (!cleanReference || /^(?:https?:|data:|blob:|javascript:)/i.test(cleanReference)) {
+      return null;
+    }
+    var htmlFolder = normalizeLivePreviewPath(htmlPath).split("/");
+    htmlFolder.pop();
+    var candidates = [
+      normalizeLivePreviewPath(htmlFolder.concat(cleanReference.split("/")).join("/")),
+      normalizeLivePreviewPath(cleanReference)
+    ];
+    for (var i = 0; i < candidates.length; i++) {
+      if (Object.prototype.hasOwnProperty.call(liveFiles, candidates[i])) {
+        return candidates[i];
+      }
+    }
+    return null;
+  }
+  function livePreviewHtml(source, liveFiles, previewPath) {
+    liveFiles = liveFiles || {};
+    previewPath = previewPath || "";
     var policy = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data: blob: https:; style-src \'unsafe-inline\' https:; font-src data: https:; script-src \'unsafe-inline\' https:; connect-src \'none\'; form-action \'none\'; object-src \'none\'; base-uri \'none\'">';
-    var head = /<head\b[^>]*>/i.exec(source);
+    var rendered = String(source || "");
+    rendered = rendered.replace(
+      /<link\b([^>]*?)rel\s*=\s*(["'])stylesheet\2([^>]*)>/gi,
+      function (match, before, quote, after) {
+        var attributes = before + after;
+        var href = attributes.match(/\bhref\s*=\s*(["'])(.*?)\1/i);
+        if (!href) { return match; }
+        var path = livePreviewFile(liveFiles, previewPath, href[2]);
+        if (!path) { return match; }
+        var css = String(liveFiles[path] || "").replace(/<\/style/gi, "<\\/style");
+        return "<style data-live-preview-file=\"" + esc(path) + "\">" + css + "</style>";
+      }
+    );
+    rendered = rendered.replace(
+      /<script\b([^>]*)src\s*=\s*(["'])(.*?)\2([^>]*)><\/script\s*>/gi,
+      function (match, before, quote, sourceUrl, after) {
+        if (/^(?:https?:|data:|blob:)/i.test(sourceUrl)) { return match; }
+        var path = livePreviewFile(liveFiles, previewPath, sourceUrl);
+        if (!path) { return match; }
+        var script = String(liveFiles[path] || "").replace(/<\/script/gi, "<\\/script");
+        return "<script" + before + after + ">" + script + "</script>";
+      }
+    );
+    var head = /<head\b[^>]*>/i.exec(rendered);
     if (head) {
-      return source.slice(0, head.index + head[0].length) + policy +
-        source.slice(head.index + head[0].length);
+      return rendered.slice(0, head.index + head[0].length) + policy +
+        rendered.slice(head.index + head[0].length);
     }
-    var html = /<html\b[^>]*>/i.exec(source);
+    var html = /<html\b[^>]*>/i.exec(rendered);
     if (html) {
-      return source.slice(0, html.index + html[0].length) +
+      return rendered.slice(0, html.index + html[0].length) +
         "<head>" + policy + "</head>" +
-        source.slice(html.index + html[0].length);
+        rendered.slice(html.index + html[0].length);
     }
-    return "<!doctype html><html><head>" + policy + "</head><body>" + source + "</body></html>";
+    return "<!doctype html><html><head>" + policy + "</head><body>" + rendered + "</body></html>";
   }
   function updateLiveWebsiteArtifact(ai) {
     var active = state.activeWebsiteArtifact;
@@ -1238,7 +1292,7 @@
         if (/\.(?:html?|xhtml)$/i.test(paths[j])) { previewPath = paths[j]; break; }
       }
       $("websitePreviewFrame").srcdoc = previewPath
-        ? livePreviewHtml(ai.liveFiles[previewPath])
+        ? livePreviewHtml(ai.liveFiles[previewPath], ai.liveFiles, previewPath)
         : "";
     }
   }

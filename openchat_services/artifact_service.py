@@ -15,8 +15,8 @@ ALLOWED_TYPES = {
     "spreadsheet", "data_analysis", "diagram",
 }
 MAX_FILES = 80
-MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_ARTIFACT_BYTES = 20 * 1024 * 1024
+MAX_FILE_BYTES = MAX_ARTIFACT_BYTES
 
 
 def _connect(db_path):
@@ -96,14 +96,17 @@ def _normalize_files(files):
             raise ValueError("Ungültige Artefaktdatei.")
         path = _safe_relative_path(item.get("path"))
         content = item.get("content")
-        if not path or not isinstance(content, str):
+        content_bytes = item.get("content_bytes")
+        text_content = isinstance(content, str) and content_bytes is None
+        binary_content = content is None and isinstance(content_bytes, bytes)
+        if not path or not (text_content or binary_content):
             raise ValueError("Pfad oder Inhalt der Artefaktdatei ist ungültig.")
         if path in seen:
             raise ValueError("Eine Artefaktdatei wurde doppelt angegeben.")
         seen.add(path)
-        raw = content.encode("utf-8")
+        raw = content.encode("utf-8") if isinstance(content, str) else content_bytes
         if len(raw) > MAX_FILE_BYTES:
-            raise ValueError("Eine Artefaktdatei ist größer als 2 MB.")
+            raise ValueError("Eine Artefaktdatei ist größer als 20 MB.")
         total += len(raw)
         if total > MAX_ARTIFACT_BYTES:
             raise ValueError("Das Artefakt ist größer als 20 MB.")

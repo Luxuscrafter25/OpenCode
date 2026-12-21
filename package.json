@@ -1,0 +1,9 @@
+{
+  "name": "openchat-frontend-runtime",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Pinned browser runtime dependencies for the OpenChat frontend",
+  "dependencies": {
+    "mermaid": "11.12.2"
+  }
+}

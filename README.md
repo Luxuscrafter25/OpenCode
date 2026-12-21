@@ -11,6 +11,7 @@ OpenChat is a self-hostable AI web application built around NVIDIA AI models. It
 ### AI Chat
 - Chat with AI models through the NVIDIA API.
 - Streaming responses.
+- Structured chart and diagram responses; Mermaid 11.12.2 is rendered locally as SVG without a CDN dependency.
 - Model selection.
 - Web research integration.
 - File uploads and conversation exports. Requests for Word, PowerPoint, Excel, or PDF files
@@ -48,6 +49,8 @@ OpenChat is a self-hostable AI web application built around NVIDIA AI models. It
 | `public/index.html`, `public/lern.html`, `public/code.html` | Chat, Learning, and Code page markup |
 | `public/css/` | Shared design system and page-specific stylesheets |
 | `public/js/` | Shared navigation, chat renderer, and page application scripts |
+| `public/js/vendor/mermaid.min.js` | Pinned local Mermaid browser runtime used by the Chat diagram renderer |
+| `package.json`, `package-lock.json` | Exact Mermaid source dependency for the checked-in browser bundle |
 | `pptx_design.py` | PowerPoint rendering, themes, layouts, and editable charts |
 | `pptx_intelligence.py` | Content-aware PowerPoint theme and layout selection |
 | `requirements.txt` | Python dependencies |

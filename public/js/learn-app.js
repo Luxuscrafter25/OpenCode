@@ -449,6 +449,7 @@
   }
   (function () {
     var themeKey = "pi_theme";
+    var paletteKey = "pi_palette";
     var media = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
     function systemTheme() { return media && media.matches ? "dark" : "light"; }
     function storedTheme() {
@@ -457,6 +458,12 @@
         return stored === "dark" || stored === "light" ? stored : "";
       } catch (e) { return ""; }
     }
+    var storedPalette = "";
+    try { storedPalette = localStorage.getItem(paletteKey) || ""; } catch (e) {}
+    document.documentElement.setAttribute(
+      "data-palette",
+      /^(midnight|rose|forest|warm)$/.test(storedPalette) ? storedPalette : "forest"
+    );
     applyTheme(storedTheme() || systemTheme());
     $("themeBtn").onclick = function () {
       var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";

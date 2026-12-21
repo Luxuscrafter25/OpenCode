@@ -117,8 +117,15 @@
     document.querySelector('meta[name="theme-color"]').setAttribute("content", t === "dark" ? "#000000" : "#FAF9F5");
   }
   function initTheme() {
+    var media = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    var system = media && media.matches ? "dark" : "light";
     var stored = LS.get("pi_theme");
-    applyTheme(stored || "dark");
+    var palette = LS.get("pi_palette") || "forest";
+    document.documentElement.setAttribute(
+      "data-palette",
+      /^(midnight|rose|forest|warm)$/.test(palette) ? palette : "forest"
+    );
+    applyTheme(stored || system);
     $("themeBtn").onclick = function () {
       var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
       LS.set("pi_theme", next);
@@ -627,8 +634,24 @@
     $("messages").appendChild(wrap);
     scrollBottom();
   }
-  function exportOffice(content, fileFormat, button, title, automatic) {
-    var labels = { docx: "Word", pptx: "PowerPoint", xlsx: "Excel", pdf: "PDF" };
+  function generatedFileNode(fileData) {
+    var wrapper = el("div");
+    var block = {
+      schema_version: "1.0",
+      status: "complete",
+      block_id: "generated-file-" + String(fileData.artifact_id || ""),
+      type: "file.generated",
+      title: String(fileData.name || ""),
+      data: fileData
+    };
+    wrapper.innerHTML = PiRich.renderSegmentsHtml("", [{
+      kind: "block", offset: 0, block: block
+    }]);
+    return wrapper.firstChild;
+  }
+  function exportOffice(content, fileFormat, button, title, automatic,
+                        chatId, messageId, streamContext) {
+    var labels = { docx: "Word", pptx: "PowerPoint", xlsx: "Excel", pdf: "PDF", csv: "CSV" };
     var label = labels[fileFormat] || "Datei";
     var oldText = button.textContent;
     button.disabled = true;
@@ -636,12 +659,22 @@
     var request = new XMLHttpRequest();
     request.open("POST", "/api/chat/export", true);
     request.timeout = 120000;
-    request.responseType = "blob";
+    request.responseType = automatic ? "json" : "blob";
     request.setRequestHeader("Content-Type", "application/json");
     request.onload = function () {
       button.disabled = false;
       button.textContent = automatic ? "Erneut versuchen" : oldText;
       if (request.status < 200 || request.status >= 300) {
+        if (automatic) {
+          showErr(request.response && request.response.error
+            ? request.response.error
+            : "Datei konnte nicht erstellt werden (HTTP " + request.status + ").");
+          button.onclick = function () {
+            exportOffice(content, fileFormat, button, title, true,
+              chatId, messageId, streamContext);
+          };
+          return;
+        }
         var reader = new FileReader();
         reader.onload = function () {
           var message = "Office-Export fehlgeschlagen (HTTP " + request.status + ").";
@@ -654,22 +687,37 @@
         reader.onerror = function () { showErr("Office-Export fehlgeschlagen (HTTP " + request.status + ")."); };
         reader.readAsText(request.response);
         if (automatic) {
-          button.onclick = function () { exportOffice(content, fileFormat, button, title, true); };
+          button.onclick = function () {
+            exportOffice(content, fileFormat, button, title, true,
+              chatId, messageId, streamContext);
+          };
         }
+        return;
+      }
+      if (automatic) {
+        var savedFile = request.response && request.response.file;
+        var savedNode = savedFile ? generatedFileNode(savedFile) : null;
+        if (!savedNode || !savedNode.classList.contains("rich-generated-file")) {
+          showErr("Der Server hat keine gültige Dateikomponente zurückgegeben.");
+          button.textContent = "Erneut versuchen";
+          button.onclick = function () {
+            exportOffice(content, fileFormat, button, title, true,
+              chatId, messageId, streamContext);
+          };
+          return;
+        }
+        if (streamContext && streamContext.md) {
+          streamContext.md.appendChild(savedNode);
+          streamContext.generatedFileFormats[fileFormat] = true;
+        }
+        if (button.parentNode) { button.parentNode.removeChild(button); }
         return;
       }
       var extensions = { docx: "docx", pptx: "pptx", xlsx: "xlsx", pdf: "pdf" };
       var url = window.URL.createObjectURL(request.response);
       var link = document.createElement("a");
       link.href = url;
-      link.download = "pi-chat." + extensions[fileFormat];
-      if (automatic) {
-        link.className = "exportbtn";
-        link.textContent = label + " herunterladen";
-        link.title = label + "-Datei herunterladen";
-        button.parentNode.replaceChild(link, button);
-        return;
-      }
+      link.download = "OpenChat." + (extensions[fileFormat] || fileFormat);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -679,7 +727,10 @@
       button.disabled = false;
       button.textContent = automatic ? "Erneut versuchen" : oldText;
       if (automatic) {
-        button.onclick = function () { exportOffice(content, fileFormat, button, title, true); };
+        button.onclick = function () {
+          exportOffice(content, fileFormat, button, title, true,
+            chatId, messageId, streamContext);
+        };
       }
       showErr("Verbindung beim Office-Export fehlgeschlagen.");
     };
@@ -687,18 +738,27 @@
       button.disabled = false;
       button.textContent = automatic ? "Erneut versuchen" : oldText;
       if (automatic) {
-        button.onclick = function () { exportOffice(content, fileFormat, button, title, true); };
+        button.onclick = function () {
+          exportOffice(content, fileFormat, button, title, true,
+            chatId, messageId, streamContext);
+        };
       }
       showErr("Zeitüberschreitung beim Office-Export.");
     };
     request.send(JSON.stringify({
       format: fileFormat,
       title: title || "OpenChat",
-      content: content
+      content: content,
+      persist: !!automatic,
+      chat_id: automatic ? chatId : null,
+      message_id: automatic ? messageId : null
     }));
   }
   function appendOfficeButtons(foot, content) {
-    var formats = [["docx", "Word"], ["pptx", "PowerPoint"], ["xlsx", "Excel"], ["pdf", "PDF"]];
+    var formats = [
+      ["docx", "Word"], ["pptx", "PowerPoint"], ["xlsx", "Excel"],
+      ["pdf", "PDF"], ["csv", "CSV"]
+    ];
     var buttons = Object.create(null);
     for (var i = 0; i < formats.length; i++) {
       (function (format, label) {
@@ -716,7 +776,17 @@
     var wrap = el("div", "msg assistant");
     if (reasoning) { wrap.appendChild(buildReasoning(reasoning, false).node); }
     var md = el("div", "md");
-    md.innerHTML = PiMD.render(content);
+    if (!PiRich.renderSegments(md, content, meta && meta.segments)) {
+      md.innerHTML = PiMD.render(content);
+    }
+    if (meta && Array.isArray(meta.generated_files)) {
+      for (var generatedIndex = 0; generatedIndex < meta.generated_files.length; generatedIndex++) {
+        var savedFileNode = generatedFileNode(meta.generated_files[generatedIndex]);
+        if (savedFileNode && savedFileNode.classList.contains("rich-generated-file")) {
+          md.appendChild(savedFileNode);
+        }
+      }
+    }
     bindCodeCopies(md);
     wrap.appendChild(md);
     var foot = el("div", "msg-foot");
@@ -1080,7 +1150,9 @@
              contentStarted: false, streamId: null, toolMode: mode || null,
              agentPlan: null, agentTools: [], agentEvents: [],
              agentEventIds: Object.create(null), agentRunId: null,
-             chatId: null, recoveryAttempts: 0, richRenderer: richRenderer };
+             chatId: null, recoveryAttempts: 0, richRenderer: richRenderer,
+             exportFormats: [], generatedFileFormats: Object.create(null),
+             failedFileFormats: Object.create(null), hasStructuredOutput: false };
   }
   function agentStateLabel(state) {
     var labels = {
@@ -1840,13 +1912,22 @@
     appendFeedbackControls(ctx.foot, messageId, currentChat, null, ctx.content);
     appendSourceArtifactControls(ctx.foot, ctx.sources, currentChat, messageId);
     var exportButtons = null;
-    if (content && !errMsg) {
+    if ((content || ctx.hasStructuredOutput) && !errMsg) {
       exportButtons = appendOfficeButtons(ctx.foot, content);
-      if (ctx.exportFormat && !stopped && exportButtons[ctx.exportFormat]) {
-        exportOffice(
-          content, ctx.exportFormat, exportButtons[ctx.exportFormat],
-          ctx.exportTitle, true
-        );
+      var formats = ctx.exportFormats.length
+        ? ctx.exportFormats : (ctx.exportFormat ? [ctx.exportFormat] : []);
+      if (content && !stopped) {
+        for (var formatIndex = 0; formatIndex < formats.length; formatIndex++) {
+          var requestedFormat = formats[formatIndex];
+          if (!ctx.generatedFileFormats[requestedFormat] &&
+              !ctx.failedFileFormats[requestedFormat] &&
+              exportButtons[requestedFormat]) {
+            exportOffice(
+              content, requestedFormat, exportButtons[requestedFormat],
+              ctx.exportTitle, true, currentChat, messageId, ctx
+            );
+          }
+        }
       }
     }
     if (ctx.toolMode === "travel_mode" && content && !errMsg) {
@@ -2089,14 +2170,27 @@
     }
     if (d.type === "sources") {
       ctx.sources = Array.isArray(d.sources) ? d.sources : [];
-      ctx.richRenderer.upsertStructured(
-        "sources", "sources", { sources: ctx.sources });
       return;
     }
     if (d.type === "rich_block" || d.type === "block_update" ||
         d.type === "structured") {
+      ctx.hasStructuredOutput = true;
+      var blockType = d.block_type || d.type_name || "structured";
+      var blockData = d.data || d.block && d.block.data || d;
+      if (blockType === "file.generated" && blockData.format) {
+        ctx.generatedFileFormats[String(blockData.format)] = true;
+      }
       ctx.richRenderer.upsertStructured(
-        d.block_id || d.id, d.block_type || d.type_name || "structured", d.data || d);
+        d.block_id || d.id, blockType,
+        blockData,
+        d.block && d.block.title || d.title, d.offset,
+        d.block && d.block.appearance || d.appearance);
+      return;
+    }
+    if (d.type === "file_error") {
+      ctx.hasStructuredOutput = true;
+      if (d.format) { ctx.failedFileFormats[String(d.format)] = true; }
+      showErr(String(d.message || "Die Datei konnte nicht erstellt werden."));
       return;
     }
     if (d.type === "delta") {
@@ -2133,6 +2227,7 @@
     }
     if (d.type === "done") {
       ctx.exportFormat = d.export_format || ctx.exportFormat;
+      if (Array.isArray(d.export_formats)) { ctx.exportFormats = d.export_formats; }
       ctx.exportTitle = d.export_title || ctx.exportTitle;
       finishStream(d.stats, d.stopped, null, d.message_id);
       return;
@@ -2253,6 +2348,7 @@
       ctx.streamId = data.stream_id;
       ctx.chatId = data.chat_id;
       ctx.exportFormat = data.export_format || null;
+      ctx.exportFormats = Array.isArray(data.export_formats) ? data.export_formats : [];
       ctx.exportTitle = data.export_title || "";
       streamCtx = ctx;
       openES(data.stream_id);

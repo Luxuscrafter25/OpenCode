@@ -38,11 +38,11 @@
       }
     },
     design: {
-      variant: "midnight",
+      variant: "forest",
       blur: 18,
       opacity: 0.82,
       borderWidth: 1,
-      accent: "#a998ff",
+      accent: "#67ad79",
       pillScale: 1.15
     },
     icons: {}
@@ -319,17 +319,29 @@
     var design = config.design;
     var rgb = hexRgb(design.accent);
     var themes = {
+      midnight: {
+        first: "31,42,58",
+        second: "14,20,30",
+        reflection: "radial-gradient(ellipse at 82% 0%,rgba(122,167,216,.16),transparent 58%),linear-gradient(145deg,rgba(255,255,255,.10),transparent 46%)",
+        border: "rgba(191,211,232,.22)"
+      },
+      rose: {
+        first: "58,42,47",
+        second: "27,20,23",
+        reflection: "radial-gradient(ellipse at 82% 0%,rgba(212,138,147,.16),transparent 58%),linear-gradient(145deg,rgba(255,255,255,.10),transparent 46%)",
+        border: "rgba(238,200,205,.22)"
+      },
+      forest: {
+        first: "38,58,45",
+        second: "17,29,21",
+        reflection: "radial-gradient(ellipse at 82% 0%,rgba(103,173,121,.16),transparent 58%),linear-gradient(145deg,rgba(255,255,255,.10),transparent 46%)",
+        border: "rgba(191,220,199,.22)"
+      },
       warm: {
         first: "82,57,38",
         second: "33,27,24",
         reflection: "radial-gradient(ellipse at 16% 0%,rgba(230,173,120,.2),transparent 58%),linear-gradient(145deg,rgba(255,255,255,.13),transparent 48%)",
         border: "rgba(255,226,194,.28)"
-      },
-      midnight: {
-        first: "43,38,72",
-        second: "17,20,34",
-        reflection: "radial-gradient(ellipse at 82% 0%,rgba(133,124,255,.2),transparent 58%),linear-gradient(145deg,rgba(255,255,255,.12),transparent 46%)",
-        border: "rgba(221,219,255,.22)"
       },
       frost: {
         first: "47,52,58",
@@ -338,7 +350,7 @@
         border: "rgba(240,245,249,.24)"
       }
     };
-    var theme = themes[design.variant] || themes.midnight;
+    var theme = themes[design.variant] || themes.forest;
     var opacity = Number(design.opacity);
     element.dataset.variant = design.variant;
     element.style.setProperty("--nav-glass",
@@ -553,6 +565,28 @@
       }(choices[i]));
     }
     card.appendChild(themes);
+    var paletteLabel = make("strong", "", "Farbwelt");
+    paletteLabel.style.display = "block";
+    paletteLabel.style.marginTop = "18px";
+    card.appendChild(paletteLabel);
+    var palettes = make("div", "openchat-theme-options");
+    var paletteChoices = [
+      { id: "midnight", label: "Midnight Blue" },
+      { id: "rose", label: "Rose" },
+      { id: "forest", label: "Forest Green" },
+      { id: "warm", label: "Warm Brown" }
+    ];
+    for (var paletteIndex = 0; paletteIndex < paletteChoices.length; paletteIndex += 1) {
+      (function (choice) {
+        var button = make("button", "openchat-theme-option", choice.label);
+        button.type = "button";
+        button.addEventListener("click", function () {
+          applyPalette(choice.id);
+        });
+        palettes.appendChild(button);
+      }(paletteChoices[paletteIndex]));
+    }
+    card.appendChild(palettes);
     if (canManageLocally()) {
       var manage = make("a", "openchat-manage-link", "Lokales Control Center öffnen");
       manage.href = "/manage";
@@ -897,6 +931,45 @@
       } catch (error) {
         if (window.console && console.warn) {
           console.warn("Systemdarstellung konnte nicht gespeichert werden.", error);
+        }
+      }
+
+      function systemTheme() {
+        return window.matchMedia &&
+          window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+
+      function applyPalette(palette) {
+        var allowed = { midnight: true, rose: true, forest: true, warm: true };
+        var selected = allowed[palette] ? palette : "forest";
+        try {
+          window.localStorage.setItem("pi_palette", selected);
+        } catch (error) {}
+        document.documentElement.setAttribute("data-palette", selected);
+      }
+
+      function initializeAppearance() {
+        var storedMode = "";
+        var storedPalette = "";
+        try {
+          storedMode = window.localStorage.getItem("pi_theme") || "";
+          storedPalette = window.localStorage.getItem("pi_palette") || "";
+        } catch (error) {}
+        var mode = storedMode === "dark" || storedMode === "light" ? storedMode : systemTheme();
+        document.documentElement.setAttribute("data-theme", mode);
+        applyPalette(storedPalette);
+
+        if (!storedMode && window.matchMedia) {
+          var media = window.matchMedia("(prefers-color-scheme: dark)");
+          var onSystemChange = function () {
+            try {
+              if (!window.localStorage.getItem("pi_theme")) {
+                document.documentElement.setAttribute("data-theme", systemTheme());
+              }
+            } catch (error) {}
+          };
+          if (media.addEventListener) { media.addEventListener("change", onSystemChange); }
+          else if (media.addListener) { media.addListener(onSystemChange); }
         }
       }
     } else {
@@ -1352,6 +1425,7 @@
 
   function start(page) {
     currentPage = page;
+    initializeAppearance();
     document.body.setAttribute("data-openchat-page", page);
     document.body.classList.add("openchat-ui-enabled");
     mountSidebarActions(page);

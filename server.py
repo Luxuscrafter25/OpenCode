@@ -12,6 +12,7 @@ Optional: WEB_RESEARCH_CONTACT identifies automated Wikimedia API requests.
 """
 import base64
 import binascii
+import csv
 import errno
 import fnmatch
 import hashlib
@@ -43,6 +44,7 @@ import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 import urllib.error
 import urllib.request
+import adaptive_response_engine
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -72,17 +74,29 @@ UI_SCRIPT_PATH = os.path.join(PUBLIC_JS_DIR, "openchat-ui.js")
 UI_STYLES_PATH = os.path.join(PUBLIC_CSS_DIR, "design-system.css")
 UI_PAGE_ASSET_PATHS = {
     "/css/chat.css": os.path.join(PUBLIC_CSS_DIR, "chat.css"),
+    "/css/adaptive_response_renderer.css": os.path.join(
+        PUBLIC_CSS_DIR, "adaptive_response_renderer.css"),
     "/css/learn.css": os.path.join(PUBLIC_CSS_DIR, "learn.css"),
     "/css/code.css": os.path.join(PUBLIC_CSS_DIR, "code.css"),
-    "/js/chat-renderer.js": os.path.join(PUBLIC_JS_DIR, "chat-renderer.js"),
+    "/js/adaptive_response_renderer.js": os.path.join(
+        PUBLIC_JS_DIR, "adaptive_response_renderer.js"),
+    "/js/vendor/mermaid.min.js": os.path.join(
+        PUBLIC_JS_DIR, "vendor", "mermaid.min.js"),
+    "/js/chat-renderer.js": os.path.join(
+        PUBLIC_JS_DIR, "adaptive_response_renderer.js"),
     "/js/chat-app.js": os.path.join(PUBLIC_JS_DIR, "chat-app.js"),
     "/js/agent-library.js": os.path.join(PUBLIC_JS_DIR, "agent-library.js"),
     "/js/learn-app.js": os.path.join(PUBLIC_JS_DIR, "learn-app.js"),
     "/js/code-app.js": os.path.join(PUBLIC_JS_DIR, "code-app.js"),
     "/chat.css": os.path.join(PUBLIC_CSS_DIR, "chat.css"),
+    "/adaptive_response_renderer.css": os.path.join(
+        PUBLIC_CSS_DIR, "adaptive_response_renderer.css"),
     "/learn.css": os.path.join(PUBLIC_CSS_DIR, "learn.css"),
     "/code.css": os.path.join(PUBLIC_CSS_DIR, "code.css"),
-    "/chat-renderer.js": os.path.join(PUBLIC_JS_DIR, "chat-renderer.js"),
+    "/adaptive_response_renderer.js": os.path.join(
+        PUBLIC_JS_DIR, "adaptive_response_renderer.js"),
+    "/chat-renderer.js": os.path.join(
+        PUBLIC_JS_DIR, "adaptive_response_renderer.js"),
     "/chat-app.js": os.path.join(PUBLIC_JS_DIR, "chat-app.js"),
     "/agent-library.js": os.path.join(PUBLIC_JS_DIR, "agent-library.js"),
     "/learn-app.js": os.path.join(PUBLIC_JS_DIR, "learn-app.js"),
@@ -240,11 +254,11 @@ def default_ui_config():
             },
         },
         "design": {
-            "variant": "midnight",
+            "variant": "forest",
             "blur": 18,
             "opacity": 0.82,
             "borderWidth": 1,
-            "accent": "#a998ff",
+            "accent": "#67ad79",
             "pillScale": 1.15,
         },
         "icons": {},
@@ -891,8 +905,9 @@ CHAT_CREATION_MODES = {
         "data with a clear header row, ready for the existing spreadsheet export."
     ),
     "diagram": (
-        "Creation mode: Diagram. Provide a valid Mermaid diagram in a fenced mermaid "
-        "block and a short explanation. Ensure node identifiers and edges are valid."
+        "Creation mode: Diagram. Provide a short explanation and render the requested "
+        "visual using the registered diagram.mermaid structured capability. Do not expose "
+        "Mermaid source in a normal code block unless the user explicitly requests source."
     ),
 }
 
@@ -2648,27 +2663,102 @@ def _prepare_chat_research(ctx, key, write):
     if web_sources:
         write({"type": "status", "text": "Websuche: %d Quelle(n) gefunden." % len(web_sources)})
         read_count = sum(bool(source.get("page_text")) for source in web_sources)
-        write({
-            "type": "rich_block",
-            "block_id": "research_status",
-            "block_type": "research",
-            "data": {
+        _record_adaptive_block(
+            ctx,
+            write,
+            "research.metrics",
+            {
                 "found": len(web_sources),
                 "read": read_count,
                 "cited": 0,
             },
-        })
-        write({
-            "type": "rich_block",
-            "block_id": "research_sources",
-            "block_type": "sources",
-            "data": {"sources": web_sources},
-        })
+            provenance={"origin": "computed", "source_ids": []},
+        )
+        source_ids = [
+            str(source.get("source_id") or source.get("id"))
+            for source in web_sources
+            if source.get("source_id") or source.get("id")
+        ]
+        _record_adaptive_block(
+            ctx,
+            write,
+            "sources.list",
+            {"sources": web_sources},
+            provenance={"origin": "web_research", "source_ids": source_ids},
+            trusted_sources=web_sources,
+        )
     elif errors:
         write({"type": "status", "text": "Websuche: " + errors[0]})
     else:
         write({"type": "status", "text": "Websuche: Für diese Anfrage sind keine aktuellen Quellen nötig."})
     return web_sources
+
+
+def _record_adaptive_block(ctx, write, capability_id, data, provenance=None,
+                           trusted_sources=None, title="", appearance=None):
+    blocks = ctx.setdefault("structured_blocks", [])
+    if len(blocks) >= adaptive_response_engine.MAX_BLOCKS:
+        _console_log("RESPONSE", "block_limit_reached", chat=ctx.get("chat_id") or "")
+        return False
+    try:
+        payload = {"type": capability_id, "title": title, "data": data}
+        if appearance is not None:
+            payload["appearance"] = appearance
+        block = adaptive_response_engine.normalize_block(
+            payload,
+            ctx.get("response_id") or ("response-" + secrets.token_hex(12)),
+            len(blocks),
+            provenance=provenance,
+            trusted_sources=trusted_sources,
+        )
+    except (TypeError, ValueError) as error:
+        _console_log(
+            "RESPONSE",
+            "block_rejected",
+            capability=capability_id,
+            reason=str(error)[:160],
+        )
+        return False
+    response_appearance = ctx.get("response_appearance")
+    if block["appearance"] and response_appearance is None:
+        response_appearance = block["appearance"]
+        ctx["response_appearance"] = response_appearance
+        for segment in ctx.get("structured_segments", []):
+            previous = segment.get("block")
+            if not isinstance(previous, dict):
+                continue
+            previous["appearance"] = response_appearance
+            write({
+                "type": "block_update",
+                "block_id": previous.get("block_id"),
+                "block_type": previous.get("type"),
+                "data": previous.get("data"),
+                "block": previous,
+                "offset": int(segment.get("offset", 0)),
+            })
+    elif response_appearance and block["appearance"] and block["appearance"] != response_appearance:
+        _console_log(
+            "RESPONSE", "appearance_mismatch",
+            capability=capability_id, chat=ctx.get("chat_id") or "",
+        )
+    if response_appearance:
+        block["appearance"] = response_appearance
+    blocks.append(block)
+    ctx.setdefault("structured_segments", []).append({
+        "kind": "block",
+        "offset": int(ctx.get("text_length", 0)),
+        "block": block,
+    })
+    write({
+        "type": "rich_block",
+        "block_id": block["block_id"],
+        "block_type": block["type"],
+        "data": block["data"],
+        "block": block,
+        "appearance": block["appearance"],
+        "offset": int(ctx.get("text_length", 0)),
+    })
+    return True
 
 
 def _safe_wikimedia_image_url(value):
@@ -6140,7 +6230,28 @@ def _excel_cell_value(value):
             return float(value)
         except ValueError:
             pass
+    formula = (
+        r"=(?:SUM|AVERAGE|MIN|MAX|COUNT|COUNTA)\("
+        r"[A-Z]{1,3}\d+(?::[A-Z]{1,3}\d+)?"
+        r"(?:,[A-Z]{1,3}\d+(?::[A-Z]{1,3}\d+)?)*\)"
+    )
+    arithmetic = (
+        r"=(?:[A-Z]{1,3}\d+|\d+(?:\.\d+)?)"
+        r"(?:[+\-*/](?:[A-Z]{1,3}\d+|\d+(?:\.\d+)?))+"
+    )
+    if re.fullmatch(formula, value, re.IGNORECASE) or re.fullmatch(
+            arithmetic, value, re.IGNORECASE):
+        return value.upper()
     if value.startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+def _csv_cell_value(value):
+    value = str(value)
+    if re.match(r"^\s*[=+@]", value) or (
+            re.match(r"^\s*-", value)
+            and not re.fullmatch(r"\s*-\d+(?:\.\d+)?\s*", value)):
         return "'" + value
     return value
 
@@ -6430,6 +6541,7 @@ def create_office_export(file_format, title, content, web_images=None, sources=N
     if file_format == "xlsx":
         from openpyxl import Workbook
         from openpyxl.styles import Alignment, Font, PatternFill
+        from openpyxl.worksheet.table import Table, TableStyleInfo
 
         workbook = Workbook()
         workbook.properties.title = title
@@ -6452,11 +6564,34 @@ def create_office_export(file_format, title, content, web_images=None, sources=N
             if tables and rows:
                 worksheet.freeze_panes = "A2"
                 worksheet.auto_filter.ref = worksheet.dimensions
+                if worksheet.max_row > 1 and worksheet.max_column > 0:
+                    table = Table(
+                        displayName="OpenChatTable%d" % (sheet_index + 1),
+                        ref=worksheet.dimensions,
+                    )
+                    table.tableStyleInfo = TableStyleInfo(
+                        name="TableStyleMedium2",
+                        showFirstColumn=False,
+                        showLastColumn=False,
+                        showRowStripes=True,
+                        showColumnStripes=False,
+                    )
+                    worksheet.add_table(table)
             for column in worksheet.columns:
                 width = max((len(str(cell.value or "")) for cell in column), default=0)
                 worksheet.column_dimensions[column[0].column_letter].width = min(max(width + 2, 12), 50)
         workbook.save(output)
         return output.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "pi-chat.xlsx"
+    if file_format == "csv":
+        tables = _markdown_tables(content)
+        if not tables:
+            raise ValueError("Für den CSV-Export ist eine Markdown-Tabelle erforderlich.")
+        text_output = io.StringIO(newline="")
+        writer = csv.writer(text_output, lineterminator="\r\n")
+        for row in tables[0]:
+            writer.writerow([_csv_cell_value(value) for value in row])
+        body = text_output.getvalue().encode("utf-8-sig")
+        return body, "text/csv; charset=utf-8", "pi-chat.csv"
     raise ValueError("Unbekanntes Exportformat.")
 
 
@@ -6618,6 +6753,245 @@ def create_pdf_export(title, content):
     return output.getvalue(), "application/pdf", "pi-lern.pdf"
 
 
+_FILE_CAPABILITY_FORMATS = {
+    "file.create_pdf": "pdf",
+    "file.create_docx": "docx",
+    "file.create_xlsx": "xlsx",
+    "file.create_pptx": "pptx",
+    "file.export_pdf": "pdf",
+    "file.export_csv": "csv",
+}
+
+
+def _safe_generated_filename(title, file_format):
+    base = re.sub(r"[^A-Za-z0-9._-]+", "-", str(title or "OpenChat"))
+    base = base.strip(".-_")[:80] or "OpenChat"
+    return "%s.%s" % (base, file_format)
+
+
+def validate_generated_file(file_format, body):
+    if not isinstance(body, bytes) or not body:
+        raise ValueError("Der Generator hat keine Dateidaten erstellt.")
+    if len(body) > artifact_service.MAX_ARTIFACT_BYTES:
+        raise ValueError("Die erzeugte Datei überschreitet die Speichergrenze von 20 MB.")
+    if file_format == "pdf":
+        from pypdf import PdfReader
+        from pypdf.errors import PdfReadError
+
+        try:
+            page_count = len(PdfReader(io.BytesIO(body), strict=True).pages)
+        except (PdfReadError, OSError, ValueError, EOFError, zipfile.BadZipFile) as error:
+            raise ValueError("Die erzeugte PDF-Datei ist beschädigt.") from error
+        if page_count < 1:
+            raise ValueError("Die erzeugte PDF-Datei enthält keine Seiten.")
+        return {"page_count": page_count}
+    if file_format == "docx":
+        from docx import Document
+        from docx.opc.exceptions import PackageNotFoundError
+
+        try:
+            document = Document(io.BytesIO(body))
+        except (PackageNotFoundError, OSError, ValueError, EOFError, zipfile.BadZipFile) as error:
+            raise ValueError("Das erzeugte Word-Dokument ist beschädigt.") from error
+        if not any(paragraph.text.strip() for paragraph in document.paragraphs) and not any(
+                cell.text.strip() for table in document.tables
+                for row in table.rows for cell in row.cells):
+            raise ValueError("Das erzeugte Word-Dokument enthält keinen Text.")
+        return {"paragraph_count": len(document.paragraphs), "table_count": len(document.tables)}
+    if file_format == "xlsx":
+        from openpyxl import load_workbook
+        from openpyxl.utils.exceptions import InvalidFileException
+
+        try:
+            workbook = load_workbook(io.BytesIO(body), read_only=True, data_only=False)
+        except (InvalidFileException, OSError, ValueError, EOFError, zipfile.BadZipFile) as error:
+            raise ValueError("Die erzeugte Excel-Arbeitsmappe ist beschädigt.") from error
+        try:
+            if not workbook.worksheets or not any(
+                    cell.value is not None
+                    for worksheet in workbook.worksheets
+                    for row in worksheet.iter_rows()
+                    for cell in row):
+                raise ValueError("Die erzeugte Excel-Arbeitsmappe enthält keine Daten.")
+            return {"sheet_count": len(workbook.worksheets)}
+        finally:
+            workbook.close()
+    if file_format == "pptx":
+        from pptx import Presentation
+        from pptx.exc import PackageNotFoundError
+
+        try:
+            presentation = Presentation(io.BytesIO(body))
+        except (PackageNotFoundError, OSError, ValueError, EOFError, zipfile.BadZipFile) as error:
+            raise ValueError("Die erzeugte PowerPoint-Datei ist beschädigt.") from error
+        if not presentation.slides:
+            raise ValueError("Die erzeugte PowerPoint-Datei enthält keine Folien.")
+        return {"slide_count": len(presentation.slides)}
+    if file_format == "csv":
+        try:
+            rows = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
+        except (UnicodeDecodeError, csv.Error) as error:
+            raise ValueError("Die erzeugte CSV-Datei ist beschädigt.") from error
+        if not rows or not any(any(cell.strip() for cell in row) for row in rows):
+            raise ValueError("Die erzeugte CSV-Datei enthält keine Daten.")
+        return {"row_count": len(rows)}
+    raise ValueError("Unbekanntes Dateiformat.")
+
+
+def _refresh_file_capability_status():
+    module_requirements = {
+        "file.create_pdf": ("reportlab", "pypdf"),
+        "file.export_pdf": ("reportlab", "pypdf"),
+        "file.create_docx": ("docx",),
+        "file.create_xlsx": ("openpyxl",),
+        "file.create_pptx": ("pptx", "pptx_design"),
+        "file.export_csv": (),
+        "file.get_metadata": (),
+        "file.validate": ("reportlab", "pypdf", "docx", "openpyxl", "pptx"),
+    }
+    for capability_id, modules in module_requirements.items():
+        try:
+            for module in modules:
+                importlib.import_module(module)
+        except ImportError:
+            status = "unavailable"
+        else:
+            status = "available"
+        adaptive_response_engine.CAPABILITY_REGISTRY[capability_id]["status"] = status
+    adaptive_response_engine.compact_capability_manifest.cache_clear()
+
+
+def _create_export_file(file_format, title, content):
+    if file_format == "pdf":
+        body, mime, _ = create_pdf_export(title, content)
+    elif file_format in ("docx", "xlsx", "pptx", "csv"):
+        body, mime, _ = create_office_export(file_format, title, content)
+    else:
+        raise ValueError("Unbekanntes Exportformat.")
+    validation = validate_generated_file(file_format, body)
+    return body, mime, _safe_generated_filename(title, file_format), validation
+
+
+def _persist_generated_file(user_id, chat_id, title, file_format, body, mime,
+                            validation, message_id=None):
+    file_type = "presentation" if file_format == "pptx" else (
+        "spreadsheet" if file_format in ("xlsx", "csv") else "document")
+    filename = _safe_generated_filename(title, file_format)
+    artifact = artifact_service.create_artifact(
+        DB_PATH,
+        ARTIFACT_DIR,
+        user_id,
+        str(chat_id),
+        str(title or "OpenChat")[:160],
+        file_type,
+        [{"path": filename, "content_bytes": body}],
+        metadata={
+            "generated_file": True,
+            "format": file_format,
+            "message_id": message_id,
+            "validation": validation,
+        },
+        summary="Erzeugte und geprüfte %s-Datei" % file_format.upper(),
+    )
+    saved_file = artifact["files"][0]
+    return {
+        "artifact_id": artifact["id"],
+        "name": filename,
+        "format": file_format,
+        "mime": mime,
+        "size": len(body),
+        "sha256": saved_file["sha256"],
+        "status": "ready",
+        "download_url": "/api/artifacts/%s/1/files/%s?download=1" % (
+            quote(artifact["id"], safe=""),
+            quote(filename, safe=""),
+        ),
+        "validation": validation,
+    }
+
+
+def _append_generated_file_metadata(user_id, chat_id, message_id, file_data):
+    conn = db()
+    try:
+        row = conn.execute(
+            "SELECT m.meta FROM messages m JOIN chats c ON c.id=m.chat_id "
+            "WHERE m.id=? AND m.chat_id=? AND m.role='assistant' AND c.user_id=?",
+            (int(message_id), int(chat_id), user_id),
+        ).fetchone()
+        if not row:
+            raise ValueError("Die Datei kann keiner eigenen Chatnachricht zugeordnet werden.")
+        try:
+            metadata = json.loads(row["meta"] or "{}")
+        except (TypeError, ValueError):
+            metadata = {}
+        if not isinstance(metadata, dict):
+            metadata = {}
+        generated_files = metadata.setdefault("generated_files", [])
+        if not isinstance(generated_files, list):
+            generated_files = []
+            metadata["generated_files"] = generated_files
+        generated_files.append(file_data)
+        with conn:
+            conn.execute(
+                "UPDATE messages SET meta=? WHERE id=? AND chat_id=?",
+                (json.dumps(metadata, ensure_ascii=False), int(message_id), int(chat_id)),
+            )
+    finally:
+        conn.close()
+
+
+def _record_generated_file_block(ctx, write, request_block, file_format):
+    blocks = ctx.setdefault("structured_blocks", [])
+    if len(blocks) >= adaptive_response_engine.MAX_BLOCKS:
+        raise ValueError("Das Antwortlimit für strukturierte Blöcke wurde erreicht.")
+    normalized = adaptive_response_engine.normalize_block(
+        request_block,
+        ctx.get("response_id") or ("response-" + secrets.token_hex(12)),
+        len(blocks),
+        provenance={"origin": "computed", "source_ids": []},
+    )
+    title = normalized["data"]["title"]
+    body, mime, filename, validation = _create_export_file(
+        file_format, title, normalized["data"]["content"])
+    file_data = _persist_generated_file(
+        ctx["user_id"], ctx["chat_id"], title, file_format,
+        body, mime, validation,
+    )
+    block = {
+        "schema_version": adaptive_response_engine.SCHEMA_VERSION,
+        "message_id": str(ctx.get("response_id") or ""),
+        "block_id": "block-" + secrets.token_urlsafe(12),
+        "type": "file.generated",
+        "order": len(blocks),
+        "status": "complete",
+        "title": filename,
+        "data": file_data,
+        "appearance": ctx.get("response_appearance") or {},
+        "provenance": {"origin": "tool_result", "source_ids": []},
+        "interactions": [],
+        "metadata": {},
+    }
+    blocks.append(block)
+    ctx.setdefault("structured_segments", []).append({
+        "kind": "block",
+        "offset": int(ctx.get("text_length", 0)),
+        "block": block,
+    })
+    ctx.setdefault("file_formats_generated", []).append(file_format)
+    write({
+        "type": "rich_block",
+        "block_id": block["block_id"],
+        "block_type": block["type"],
+        "data": block["data"],
+        "block": block,
+        "offset": int(ctx.get("text_length", 0)),
+    })
+    return filename
+
+
+_refresh_file_capability_status()
+
+
 def verify_worker(key, fp):
     global VERIFY_RUNNING
     try:
@@ -6763,8 +7137,19 @@ def build_payload(ctx):
     return payload
 
 
+def _fence_response_block(content):
+    content = str(content or "")
+    longest = max((len(match.group(0)) for match in re.finditer(r"`+", content)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return fence + "json\n" + content + "\n" + fence
+
+
 def run_stream(ctx, write):
     key = get_key()
+    ctx.setdefault("response_id", "response-" + secrets.token_urlsafe(12))
+    ctx.setdefault("structured_blocks", [])
+    ctx.setdefault("structured_segments", [])
+    ctx.setdefault("text_length", 0)
     if ctx.get("agent_mode"):
         run_id = secrets.token_hex(16)
         now = time.time()
@@ -7192,6 +7577,7 @@ def run_stream(ctx, write):
                          json.dumps({
                              "agent_run_id": run_id,
                              "export_format": ctx.get("export_format"),
+                             "export_formats": ctx.get("export_formats", []),
                              "export_title": ctx.get("export_title"),
                          }, ensure_ascii=False),
                          now, ctx["chat_id"], ctx["user_id"]),
@@ -7320,6 +7706,10 @@ def run_stream(ctx, write):
     if resp is None:
         return
     ctx["resp"] = resp
+    block_parser = (
+        adaptive_response_engine.StructuredBlockStreamParser()
+        if ctx.get("adaptive_response") else None
+    )
     first = None
     last = None
     chunks = 0
@@ -7327,6 +7717,89 @@ def run_stream(ctx, write):
     reasoning_tokens = None
     content_parts = []
     reason_parts = []
+
+    def emit_text_delta(text):
+        if not text:
+            return
+        content_parts.append(text)
+        ctx["text_length"] += len(text.encode("utf-16-le", "surrogatepass")) // 2
+        write({"type": "delta", "c": text})
+
+    def emit_block_candidate(raw_payload):
+        try:
+            payload = json.loads(raw_payload)
+            capability_id = payload.get("type") if isinstance(payload, dict) else None
+            file_format = _FILE_CAPABILITY_FORMATS.get(capability_id)
+            if file_format:
+                ctx.setdefault("file_formats_attempted", []).append(file_format)
+                requested_formats = ctx.get("export_formats") or (
+                    [ctx["export_format"]] if ctx.get("export_format") else [])
+                if file_format not in requested_formats:
+                    write({
+                        "type": "file_error",
+                        "format": file_format,
+                        "message": "Dieses Dateiformat wurde in der Anfrage nicht angefordert.",
+                    })
+                    return
+                try:
+                    filename = _record_generated_file_block(
+                        ctx, write, payload, file_format)
+                    _console_log(
+                        "FILE", "generated", name=filename, format=file_format,
+                        source="adaptive_response",
+                    )
+                except ValueError as error:
+                    _console_log(
+                        "FILE", "generation_failed", format=file_format,
+                        reason=str(error)[:160],
+                    )
+                    write({
+                        "type": "file_error",
+                        "format": file_format,
+                        "message": str(error),
+                    })
+                except ImportError:
+                    _console_log("FILE", "generator_unavailable", format=file_format)
+                    write({
+                        "type": "file_error",
+                        "format": file_format,
+                        "message": "Der Generator für dieses Dateiformat ist nicht verfügbar.",
+                    })
+                except (OSError, sqlite3.Error):
+                    _console_log("FILE", "storage_failed", format=file_format)
+                    write({
+                        "type": "file_error",
+                        "format": file_format,
+                        "message": "Die Datei konnte nicht sicher gespeichert oder zugeordnet werden.",
+                    })
+                return
+            trusted_sources = ctx.get("web_sources") if capability_id == "sources.list" else None
+            source_ids = [
+                str(source.get("source_id") or source.get("id"))
+                for source in (trusted_sources or [])
+                if source.get("source_id") or source.get("id")
+            ]
+            provenance = (
+                {"origin": "web_research", "source_ids": source_ids}
+                if capability_id == "sources.list"
+                else {"origin": "model_generated", "source_ids": []}
+            )
+            accepted = _record_adaptive_block(
+                ctx,
+                write,
+                capability_id,
+                payload.get("data") if isinstance(payload, dict) else None,
+                provenance=provenance,
+                trusted_sources=trusted_sources,
+                title=payload.get("title", "") if isinstance(payload, dict) else "",
+                appearance=payload.get("appearance") if isinstance(payload, dict) else None,
+            )
+            if accepted:
+                return
+        except (TypeError, ValueError, json.JSONDecodeError):
+            _console_log("RESPONSE", "block_rejected", reason="invalid_json")
+        emit_text_delta(_fence_response_block(raw_payload))
+
     try:
         for raw in resp:
             if ctx["stop"]:
@@ -7368,9 +7841,22 @@ def run_stream(ctx, write):
             chunks += 1
             if r:
                 reason_parts.append(r)
-            if c:
-                content_parts.append(c)
-            write({"type": "delta", "r": r, "c": c})
+            if block_parser is None:
+                if c:
+                    content_parts.append(c)
+                    ctx["text_length"] += len(
+                        c.encode("utf-16-le", "surrogatepass")) // 2
+                write({"type": "delta", "r": r, "c": c})
+            else:
+                if r:
+                    write({"type": "delta", "r": r, "c": ""})
+                for parsed_event in block_parser.feed(c):
+                    if parsed_event["kind"] == "text":
+                        emit_text_delta(parsed_event["text"])
+                    elif parsed_event["kind"] == "candidate":
+                        emit_block_candidate(parsed_event["payload"])
+        if block_parser is not None:
+            emit_text_delta(block_parser.finish())
     except Exception:
         ctx["stop"] = True
     finally:
@@ -7391,14 +7877,19 @@ def run_stream(ctx, write):
     reasoning = "".join(reason_parts)
     stats = {"tokens": tokens, "seconds": round(seconds, 3), "tps": round(tps, 2), "exact": exact}
     message_id = None
-    if content or reasoning:
+    if content or reasoning or ctx.get("structured_blocks"):
         meta = dict(stats)
         meta.update({"model": ctx["model"], "stopped": bool(ctx["stop"]),
                      "reasoning_tokens": reasoning_tokens,
                      "sources": ctx.get("web_sources", []),
                      "images": ctx.get("web_images", []),
                      "export_format": ctx.get("export_format"),
-                     "export_title": ctx.get("export_title")})
+                     "export_formats": ctx.get("export_formats", []),
+                     "export_title": ctx.get("export_title"),
+                     "response_id": ctx.get("response_id"),
+                     "appearance": ctx.get("response_appearance"),
+                     "blocks": ctx.get("structured_blocks", []),
+                     "segments": ctx.get("structured_segments", [])})
         conn = db()
         try:
             cur = conn.execute(
@@ -7415,7 +7906,9 @@ def run_stream(ctx, write):
             "stats": stats,
             "stopped": bool(ctx["stop"]),
             "message_id": message_id,
+            "response_id": ctx.get("response_id"),
             "export_format": ctx.get("export_format"),
+            "export_formats": ctx.get("export_formats", []),
             "export_title": ctx.get("export_title"),
         })
     except Exception:
@@ -7633,6 +8126,39 @@ def code_sync_website_artifact(sess):
             if not re.search(r"<\s*(?:!doctype|html|head|body)\b", content, re.IGNORECASE):
                 continue
             candidates.append((relative, content))
+        if not candidates:
+            fallback_roots = []
+            for relative in changed:
+                full_path = code_safe_path(relative, workspace)
+                if not full_path:
+                    continue
+                if os.path.isfile(full_path):
+                    root = os.path.realpath(os.path.dirname(full_path))
+                else:
+                    root = os.path.realpath(workspace)
+                if root not in fallback_roots:
+                    fallback_roots.append(root)
+            fallback_roots.insert(0, os.path.realpath(workspace))
+            for root in fallback_roots:
+                if not code_safe_path(root):
+                    continue
+                for name in ("index.html", "index.htm"):
+                    full_path = os.path.realpath(os.path.join(root, name))
+                    if (not os.path.isfile(full_path)
+                            or os.path.islink(full_path)
+                            or os.path.getsize(full_path) > 2 * 1024 * 1024):
+                        continue
+                    try:
+                        with open(full_path, "r", encoding="utf-8") as source_file:
+                            content = source_file.read()
+                    except (OSError, UnicodeError):
+                        continue
+                    if not re.search(r"<\s*(?:!doctype|html|head|body)\b", content, re.IGNORECASE):
+                        continue
+                    relative = os.path.relpath(full_path, code_dir()).replace(os.sep, "/")
+                    if not any(item[0] == relative for item in candidates):
+                        candidates.append((relative, content))
+                    break
 
         chosen = None
         if candidates:
@@ -8549,13 +9075,21 @@ def make_zip():
                 ("public/js/openchat-ui.js", UI_SCRIPT_PATH),
                 ("public/css/design-system.css", UI_STYLES_PATH),
                 ("public/css/chat.css", UI_PAGE_ASSET_PATHS["/css/chat.css"]),
+                ("public/css/adaptive_response_renderer.css",
+                 UI_PAGE_ASSET_PATHS["/css/adaptive_response_renderer.css"]),
                 ("public/css/learn.css", UI_PAGE_ASSET_PATHS["/css/learn.css"]),
                 ("public/css/code.css", UI_PAGE_ASSET_PATHS["/css/code.css"]),
+                ("public/js/adaptive_response_renderer.js",
+                 UI_PAGE_ASSET_PATHS["/js/adaptive_response_renderer.js"]),
+                ("public/js/vendor/mermaid.min.js",
+                 UI_PAGE_ASSET_PATHS["/js/vendor/mermaid.min.js"]),
                 ("public/js/chat-renderer.js", UI_PAGE_ASSET_PATHS["/js/chat-renderer.js"]),
                 ("public/js/chat-app.js", UI_PAGE_ASSET_PATHS["/js/chat-app.js"]),
                 ("public/js/agent-library.js", UI_PAGE_ASSET_PATHS["/js/agent-library.js"]),
                 ("public/js/learn-app.js", UI_PAGE_ASSET_PATHS["/js/learn-app.js"]),
                 ("public/js/code-app.js", UI_PAGE_ASSET_PATHS["/js/code-app.js"]),
+                ("public/js/vendor/mermaid.LICENSE.txt",
+                 os.path.join(PUBLIC_JS_DIR, "vendor", "mermaid.LICENSE.txt")),
             ):
                 if os.path.exists(p):
                     z.write(p, nm)
@@ -9075,6 +9609,15 @@ class ChatHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", "private, no-store")
                 self.send_header("X-Content-Type-Options", "nosniff")
+                if (qs.get("download") or [""])[0] == "1":
+                    download_name = re.sub(
+                        r"[^A-Za-z0-9._-]+", "-",
+                        os.path.basename(unquote(relative_path)),
+                    ).strip("-._") or "openchat-file"
+                    self.send_header(
+                        "Content-Disposition",
+                        'attachment; filename="%s"' % download_name,
+                    )
                 if mime.startswith("text/html"):
                     self.send_header("Content-Security-Policy",
                                      "default-src 'none'; style-src 'unsafe-inline'; "
@@ -9376,6 +9919,7 @@ class ChatHandler(BaseHTTPRequestHandler):
                 event_type = obj.get("type")
                 if event_type == "done":
                     obj.setdefault("export_format", ctx.get("export_format"))
+                    obj.setdefault("export_formats", ctx.get("export_formats", []))
                     obj.setdefault("export_title", ctx.get("export_title"))
                     stream_state[0] = "stopped" if obj.get("stopped") else "completed"
                 elif event_type == "error":
@@ -9687,20 +10231,63 @@ class ChatHandler(BaseHTTPRequestHandler):
                 file_format = str(data.get("format", "")).lower()
                 title = str(data.get("title", "Pi Chat"))
                 content = str(data.get("content", ""))
+                persist = data.get("persist", False)
+                if not isinstance(persist, bool):
+                    self._send_json(400, {"error": "Ungültiger Speicherstatus."})
+                    return
                 if len(content) > CHAT_EXPORT_MAX_CHARS:
                     self._send_json(413, {"error": "Der Text ist für den Office-Export zu groß."})
                     return
+                chat_id = data.get("chat_id")
+                message_id = data.get("message_id")
+                if persist:
+                    if (not re.fullmatch(r"\d{1,12}", str(chat_id or ""))
+                            or not re.fullmatch(r"\d{1,12}", str(message_id or ""))):
+                        self._send_json(400, {
+                            "error": "Die Datei benötigt eine gültige Chat- und Nachrichten-ID.",
+                        })
+                        return
+                    owner_db = db()
+                    try:
+                        owned_message = owner_db.execute(
+                            "SELECT 1 FROM messages m JOIN chats c ON c.id=m.chat_id "
+                            "WHERE m.id=? AND m.chat_id=? AND m.role='assistant' AND c.user_id=?",
+                            (int(message_id), int(chat_id), u["id"]),
+                        ).fetchone()
+                    finally:
+                        owner_db.close()
+                    if not owned_message:
+                        self._send_json(404, {"error": "Chatnachricht nicht gefunden."})
+                        return
                 try:
-                    if file_format == "pdf":
-                        body, mime, filename = create_pdf_export(title, content)
-                        filename = "pi-chat.pdf"
-                    else:
-                        body, mime, filename = create_office_export(file_format, title, content)
+                    body, mime, filename, validation = _create_export_file(
+                        file_format, title, content)
                 except ValueError as e:
                     self._send_json(400, {"error": str(e)})
                     return
-                except ImportError as e:
-                    self._send_json(503, {"error": "Office-Export-Abhängigkeit fehlt: %s" % e})
+                except ImportError:
+                    self._send_json(
+                        503, {"error": "Der Generator für dieses Format ist nicht verfügbar."})
+                    return
+                if persist:
+                    try:
+                        file_data = _persist_generated_file(
+                            u["id"], int(chat_id), title, file_format,
+                            body, mime, validation, int(message_id))
+                        _append_generated_file_metadata(
+                            u["id"], chat_id, message_id, file_data)
+                    except ValueError as e:
+                        self._send_json(400, {"error": str(e)})
+                        return
+                    except (OSError, sqlite3.Error):
+                        self._send_json(
+                            500, {"error": "Die Datei konnte nicht sicher gespeichert werden."})
+                        return
+                    _console_log(
+                        "FILE", "export_ready", name=file_data["name"], format=file_format,
+                        bytes=file_data["size"], source="chat",
+                    )
+                    self._send_json(201, {"file": file_data})
                     return
                 _console_log(
                     "FILE", "export_ready", name=filename, format=file_format,
@@ -9760,6 +10347,7 @@ class ChatHandler(BaseHTTPRequestHandler):
                 text = str(data.get("text", "")).strip()
                 export_format = None
                 export_title = ""
+                adaptive_prompt = ""
                 model = str(data.get("model", "")).strip()
                 thinking = bool(data.get("thinking", True))
                 level = str(data.get("level", "medium"))
@@ -9815,7 +10403,11 @@ class ChatHandler(BaseHTTPRequestHandler):
                 if not text:
                     text = "Bitte analysiere die angehängten Bilder." if images else (
                         "Bitte analysiere die angehängten Dateien.")
-                export_format = chat_document_export_format(text)
+                export_formats = chat_document_export_formats(text)
+                export_format = export_formats[0] if export_formats else None
+                planned_file_formats = [] if agent_mode else export_formats
+                adaptive_prompt = adaptive_response_engine.response_planning_prompt(
+                    text, planned_file_formats)
                 if documents:
                     text += "\n\n## Serverseitig extrahierte Dateiinhalte\n" + documents
                 if document_errors:
@@ -9887,7 +10479,8 @@ class ChatHandler(BaseHTTPRequestHandler):
                     "role": "system",
                     "content": CHAT_SYSTEM + personalization_prompt(u["id"], "index")
                     + _skill_prompt(skills)
-                    + chat_document_export_instruction(export_format)
+                    + chat_document_export_instruction(planned_file_formats)
+                    + adaptive_prompt
                     + chat_creation_mode_instruction(
                         creation_mode, agent_mode, agent_write_allowed)
                     + (
@@ -9912,9 +10505,16 @@ class ChatHandler(BaseHTTPRequestHandler):
                     ),
                 })
                 sid = secrets.token_hex(16)
+                response_id = "response-" + sid
                 with STREAM_LOCK:
                     STREAMS[sid] = {"user_id": u["id"], "chat_id": cid, "model": model,
                                     "history": history, "thinking": thinking, "level": level,
+                                    "response_id": response_id,
+                                    "adaptive_response": bool(adaptive_prompt),
+                                    "structured_blocks": [],
+                                    "structured_segments": [],
+                                    "response_appearance": None,
+                                    "text_length": 0,
                                     "research_question": text,
                                     "research_context": research_context,
                                     "force_web_search": (
@@ -9926,6 +10526,7 @@ class ChatHandler(BaseHTTPRequestHandler):
                                     "agent_mode": agent_mode,
                                     "agent_write_allowed": agent_write_allowed,
                                     "export_format": export_format,
+                                    "export_formats": export_formats,
                                     "export_title": export_title,
                                     "stop": False, "resp": None, "started": False,
                                     "created": time.time()}
@@ -9935,6 +10536,7 @@ class ChatHandler(BaseHTTPRequestHandler):
                     "title": title,
                     "model": model,
                     "export_format": export_format,
+                    "export_formats": export_formats,
                     "export_title": export_title,
                 })
                 return
@@ -10072,83 +10674,87 @@ class ChatHandler(BaseHTTPRequestHandler):
                 pass
 
 
-def chat_document_export_format(question):
+def chat_document_export_formats(question):
     question = str(question or "")
     asks_to_create = re.search(
         r"\b(?:erst(?:elle|ellt|ellen)?|mach(?:e|en)?|schreib(?:e|en)?|"
         r"generier(?:e|en)?|erzeug(?:e|en)?|bau(?:e|en)?|export(?:iere|ieren|iert)?|"
-        r"create|make|build|write|brauch(?:e|st)?|möchte|moechte)\b",
+        r"speicher(?:e|n)?|create|make|build|write|save|export|need|"
+        r"brauch(?:e|st)?|möchte|moechte)\b",
         question,
         re.IGNORECASE,
     )
     if not asks_to_create:
-        return None
-    if re.search(r"\bpdf\b", question, re.IGNORECASE):
-        return "pdf"
-    if re.search(r"\b(?:word(?:[- ](?:dokument|datei))?|docx)\b", question, re.IGNORECASE):
-        return "docx"
+        return []
+    if re.match(r"^\s*(?:wie|how)\b", question, re.IGNORECASE) and not re.search(
+            r"\b(?:für mich|fuer mich|mir|please|for me|can you|could you)\b",
+            question,
+            re.IGNORECASE,
+    ):
+        return []
+    format_patterns = (
+        ("pdf", r"\bpdf\b"),
+        ("docx", r"\b(?:word(?:[- ](?:dokument|datei))?|docx)\b"),
+        ("xlsx", r"\b(?:excel|xlsx|spreadsheet|kalkulationstabelle)\b"),
+        ("pptx", r"\b(?:power\s*point|pptx?|präsentation|praesentation|folien|slides)\b"),
+        ("csv", r"\bcsv\b"),
+    )
+    matches = []
+    for file_format, pattern in format_patterns:
+        match = re.search(pattern, question, re.IGNORECASE)
+        if match:
+            matches.append((match.start(), file_format))
+    if matches:
+        return [file_format for _, file_format in sorted(matches)]
     if re.search(
-        r"\b(?:power\s*point|pptx?|präsentation|praesentation|folien)\b",
+        r"\b(?:datei|dokument|bericht|arbeitsblatt|lernzettel|"
+        r"save\s+(?:this|it)|als\s+datei|als\s+file)\b",
         question,
         re.IGNORECASE,
     ):
-        return "pptx"
-    if re.search(
-        r"\b(?:excel|xlsx|spreadsheet|kalkulationstabelle)\b",
-        question,
-        re.IGNORECASE,
-    ):
-        return "xlsx"
-    return None
+        return ["pdf"]
+    return []
 
 
-def chat_document_export_instruction(file_format):
-    if not file_format:
+def chat_document_export_format(question):
+    formats = chat_document_export_formats(question)
+    return formats[0] if formats else None
+
+
+def chat_document_export_instruction(file_formats):
+    if isinstance(file_formats, str):
+        file_formats = [file_formats] if file_formats else []
+    file_formats = [item for item in (file_formats or []) if item in (
+        "pdf", "docx", "xlsx", "pptx", "csv")]
+    if not file_formats:
         return ""
-    format_instructions = {
-        "docx": "Strukturiere den Inhalt mit einem aussagekräftigen Titel, Überschriften "
-                "und bei Bedarf Tabellen.",
-        "pptx": "Strukturiere den Inhalt als Präsentation mit '## Folie: Titel' pro Folie "
-                "und kurzen, präsentationsgerechten Stichpunkten.",
-        "xlsx": "Liefere die zentralen Daten als Markdown-Tabelle mit eindeutiger Kopfzeile "
-                "und einer Datenzeile pro Eintrag.",
-        "pdf": "Schreibe ein vollständiges, gut lesbares Dokument mit aussagekräftigem Titel, "
-               "klaren Überschriften und bei Bedarf Tabellen oder Listen.",
+    display_names = {
+        "pdf": "PDF",
+        "docx": "Word-Dokument",
+        "xlsx": "Excel-Arbeitsmappe",
+        "pptx": "PowerPoint-Präsentation",
+        "csv": "CSV-Datei",
     }
-    instruction = format_instructions.get(file_format)
-    if not instruction:
-        return ""
     return (
-        "\n\n## Automatischer Dokumentexport\n"
-        "Der Nutzer hat ausdrücklich eine %s-Datei angefordert. Erstelle den vollständigen, "
-        "inhaltlich passenden Dateiinhalt direkt in deiner Antwort. %s "
-        "Vermeide Vorbemerkungen, die nicht zum Dokument gehören. "
-        "Die Oberfläche erzeugt nach der Antwort die Datei und stellt sie als Download bereit."
-        % (file_format.upper(), instruction)
+        "\n\n## Angeforderte Dateierstellung\n"
+        "Erzeuge eine vollständige Datei in jedem angeforderten Format: %s. Nutze dafür "
+        "die entsprechenden file.create_* Capabilities als strukturierte openchat-blocks "
+        "mit data.title und data.content. Übernimm alle vom Nutzer bereitgestellten Aufgaben, "
+        "Tabellenzeilen, Zahlen, Formeln, Überschriften, Reihenfolgen und Quellen vollständig. "
+        "Für Word und PDF verwende klare Überschriften, Absätze, Listen und Tabellen. "
+        "Für Excel liefere echte Markdown-Tabellen mit allen Zeilen und verwende sichere, "
+        "passende Formeln. Für PowerPoint teile den vollständigen Inhalt auf lesbare Folien "
+        "mit '## Folie: Titel' auf. Für CSV nutze eine einzige klare Tabelle. "
+        "Bei mehreren Formaten muss derselbe vollständige Ausgangsinhalt zugrunde liegen. "
+        "Schreibe im normalen Chat höchstens einen kurzen Hinweis. Behaupte nicht, eine Datei "
+        "sei fertig, bevor sie technisch validiert und gespeichert wurde."
+        % ", ".join(display_names[item] for item in file_formats)
     )
 
 
 def learning_export_format(question):
-    question = str(question or "")
-    asks_to_create = re.search(
-        r"\b(?:erst(?:elle|ellt|ellen)?|mach(?:e|en)?|schreib(?:e|en)?|generier(?:e|en)?|"
-        r"erzeug(?:e|en)?|bau(?:e|en)?|create|make)\b",
-        question,
-        re.IGNORECASE,
-    )
-    if not asks_to_create:
-        return None
-    if re.search(r"\bpdf\b", question, re.IGNORECASE):
-        return "pdf"
-    if re.search(r"\b(?:word(?:[- ](?:dokument|datei))?|docx)\b", question, re.IGNORECASE):
-        return "docx"
-    if re.search(
-        r"\b(?:power\s*point|pptx?|präsentation|praesentation|folien)\b",
-        question,
-        re.IGNORECASE,
-    ):
-        return "pptx"
-    return None
+    formats = chat_document_export_formats(question)
+    return next((item for item in formats if item in ("pdf", "docx", "xlsx", "pptx")), None)
 
 
 def is_learning_presentation_request(question):
